@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 새 일정·채팅·마감 전 알림 (안드로이드 13부터 사용자 허락 필요) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Reminder">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 광고(AdMob) 앱 ID. local.properties의 admob.app, 없으면 구글 테스트 ID -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
+
+        <!-- 홈 위젯 · 오늘 할 일 (Pro) -->
+        <receiver
+            android:name=".ReminderWidget"
+            android:exported="true"
+            android:label="모아 오늘 할 일">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
+        <!-- 홈 위젯 · 월 달력 (Pro) -->
+        <receiver
+            android:name=".MonthWidget"
+            android:exported="true"
+            android:label="모아 달력">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_month_info" />
+        </receiver>
+
+        <!-- 위젯·잠금화면 카드의 완료 체크 -->
+        <receiver
+            android:name=".TaskActionReceiver"
+            android:exported="false" />
+
+        <!-- 빠른 메모 창 (위젯 + 버튼, 잠금화면 카드, 알림창 타일) -->
+        <activity
+            android:name=".QuickMemoActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=".memo"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.Reminder.Sheet"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+
+        <!-- 알림창 빠른 설정 타일 "모아 메모" -->
+        <service
+            android:name=".MemoTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_memo"
+            android:label="@string/tile_memo"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- 카카오 계정 로그인 화면(브라우저)에서 앱으로 돌아오는 길 -->
+        <activity
+            android:name="com.kakao.sdk.auth.AuthCodeHandlerActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:host="oauth" android:scheme="${kakaoScheme}" />
+            </intent-filter>
+        </activity>
+    </application>
+
+    <!-- 카카오톡이 깔려 있는지 확인 (안드로이드 11부터 필요) -->
+    <queries>
+        <package android:name="com.kakao.talk" />
+    </queries>
+</manifest>

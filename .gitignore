@@ -1,0 +1,25 @@
+# 빌드 결과물
+.gradle/
+build/
+*/build/
+.kotlin/
+.idea/
+*.iml
+.firebase/
+
+# 비밀 값 · 서명 키 (절대 올리지 않음)
+local.properties
+keystore/
+*.jks
+*.keystore
+app/google-services.json
+.env
+.env.*
+
+# 배포용 APK · 내부 문서 · 개인 작업 기록
+배포/
+대화내용.md
+수익/
+스토어/
+테스트/
+.claude/

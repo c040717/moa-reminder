@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 잠금화면 카드의 빈 체크 동그라미 (시스템 알림 바탕 위) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <stroke android:width="2dp" android:color="@color/widget_subtle" />
+    <size android:width="22dp" android:height="22dp" />
+</shape>

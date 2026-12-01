@@ -1,0 +1,461 @@
+package kr.teamreminder.app
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.firestore.ListenerRegistration
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+data class ChatMessage(
+    val id: String,
+    val uid: String,
+    val name: String,
+    val text: String,
+    val sentAt: Long,
+    /** 첨부파일이 있으면 채워진다. */
+    val file: SharedFile? = null,
+    /** 보낼 때의 직책 (멤버 정보를 아직 못 받았을 때 대신 쓴다). */
+    val title: String = "",
+) {
+    /** 알림에 쓰는 "이름 (직책)". */
+    val who: String get() = if (title.isBlank()) name else "$name ($title)"
+
+    /** 알림·미리보기에 쓸 한 줄 요약. */
+    val preview: String get() = when {
+        file == null -> text
+        file.isImage -> "사진"
+        else -> "파일: ${file.name}"
+    }
+}
+
+/** 팀 채팅. Firestore의 teams/{teamId}/messages에 둔다. */
+object TeamChat {
+    /** 화면에 불러오는 최근 메시지 수. */
+    private const val RECENT = 200L
+
+    private fun col(teamId: String) =
+        FirebaseFirestore.getInstance().collection("teams").document(teamId).collection("messages")
+
+    /** 최근 메시지를 시간순으로 받고, 새 메시지가 올 때마다 다시 부른다. */
+    fun listen(
+        teamId: String,
+        onChange: (List<ChatMessage>) -> Unit,
+        onError: (Exception) -> Unit,
+    ): ListenerRegistration = col(teamId).orderBy("sentAt").limitToLast(RECENT).addSnapshotListener { snap, e ->
+        if (e != null) onError(e)
+        else if (snap != null) onChange(snap.documents.mapNotNull(::toMessage))
+    }
+
+    /** 최근 메시지를 한 번만 읽는다 (앱이 꺼져 있을 때의 주기 확인용). */
+    suspend fun fetchRecent(teamId: String): List<ChatMessage> =
+        col(teamId).orderBy("sentAt").limitToLast(30).get().await().documents.mapNotNull(::toMessage)
+
+    private fun toMessage(d: DocumentSnapshot): ChatMessage? {
+        val sentAt = d.getLong("sentAt") ?: return null
+        val url = d.getString("fileUrl")
+        val file = if (url != null) SharedFile(url, d.getString("fileName").orEmpty(), d.getLong("fileSize") ?: 0, d.getString("fileMime").orEmpty()) else null
+        return ChatMessage(
+            d.id, d.getString("uid").orEmpty(), d.getString("name").orEmpty(), d.getString("text").orEmpty(), sentAt, file,
+            d.getString("title").orEmpty(),
+        )
+    }
+
+    /** from: 이 그룹에서의 내 이름·직책. 메시지에도 같이 남겨 알림에서 쓴다. */
+    fun send(teamId: String, from: Member, text: String, onError: (Exception) -> Unit) {
+        col(teamId).add(
+            mapOf("uid" to from.uid, "name" to from.name, "title" to from.title, "text" to text.trim(), "sentAt" to System.currentTimeMillis())
+        ).addOnSuccessListener { notifyWeb(teamId, from, text.trim()) }.addOnFailureListener(onError)
+    }
+
+    /**
+     * 채팅방 서랍용: 이 채팅방에서 주고받은 파일·사진 전부 (최근 것부터).
+     * fileUrl로 정렬하면 파일이 있는 메시지만 오므로 일반 메시지는 읽지 않는다.
+     */
+    suspend fun files(teamId: String): List<ChatMessage> =
+        col(teamId).orderBy("fileUrl").limit(500).get().await().documents.mapNotNull(::toMessage).sortedByDescending { it.sentAt }
+
+    /** 채팅방 서랍용: 최근 메시지 중 링크가 들어 있는 것 (최근 것부터). */
+    suspend fun links(teamId: String): List<Pair<ChatMessage, String>> =
+        col(teamId).orderBy("sentAt").limitToLast(500).get().await().documents.mapNotNull(::toMessage)
+            .flatMap { m -> LINK.findAll(m.text).map { m to it.value.trimEnd('.', ',', ')', '」') }.toList() }
+            .sortedByDescending { it.first.sentAt }
+
+    private val LINK = Regex("""https?://[^\s<>"']+""")
+
+    /** 아이폰·웹 사용자에게도 새 채팅 알림이 가도록 웹 푸시 서버에 알린다. */
+    private fun notifyWeb(teamId: String, from: Member, preview: String) {
+        FirebaseFirestore.getInstance().collection("teams").document(teamId).get()
+            .addOnSuccessListener { WebPush.chat(teamId, it.getString("name").orEmpty(), from, preview) }
+    }
+
+    fun sendFile(teamId: String, from: Member, f: SharedFile, onError: (Exception) -> Unit) {
+        col(teamId).add(
+            mapOf(
+                "uid" to from.uid, "name" to from.name, "title" to from.title, "text" to "", "sentAt" to System.currentTimeMillis(),
+                "fileUrl" to f.url, "fileName" to f.name, "fileSize" to f.size, "fileMime" to f.mime,
+            )
+        ).addOnSuccessListener { notifyWeb(teamId, from, if (f.isImage) "사진" else "파일: ${f.name}") }
+            .addOnFailureListener(onError)
+    }
+}
+
+/** 채팅 탭. bottomSpace는 키보드가 닫혀 있을 때 하단 탭 바에 가리지 않도록 비워 두는 높이. */
+@Composable
+fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError: (Exception) -> Unit) {
+    var messages by remember { mutableStateOf(listOf<ChatMessage>()) }
+    var loaded by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var uploading by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // 첨부: 사진·문서 등 아무 파일이나 고른다
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        uploading = true
+        scope.launch {
+            try {
+                val f = FileShare.upload(context, teamId, uri)
+                TeamChat.sendFile(teamId, me, f, onError)
+            } catch (e: Exception) {
+                Toast.makeText(context, Session.message(e), Toast.LENGTH_LONG).show()
+            } finally {
+                uploading = false
+            }
+        }
+    }
+
+    DisposableEffect(teamId) {
+        val reg = TeamChat.listen(teamId, {
+            messages = it
+            loaded = true
+        }, onError)
+        onDispose { reg.remove() }
+    }
+    // 새 메시지가 오면 맨 아래로
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(Modifier.fillMaxSize().imePadding()) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (loaded && messages.isEmpty()) {
+                item {
+                    Text(
+                        "아직 메시지가 없어요.\n첫 메시지를 보내 보세요.",
+                        color = Ui.Sub, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 22.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    )
+                }
+            }
+            itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
+                val prev = messages.getOrNull(i - 1)
+                val newDay = prev == null || Fmt.day(prev.sentAt) != Fmt.day(m.sentAt)
+                if (newDay) DayDivider(Fmt.dayLabel(Fmt.day(m.sentAt)))
+                Bubble(m, members[m.uid], mine = m.uid == me.uid, showName = newDay || prev?.uid != m.uid)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            // 첨부 버튼 (+ 버튼은 일정 등록이라 클립 모양으로 구분)
+            Box(
+                Modifier.padding(bottom = 8.dp).size(44.dp).glassLite(RoundedCornerShape(50), 22.dp)
+                    .clickable(enabled = !uploading) {
+                        if (FileShare.configured) pick.launch("*/*")
+                        else Toast.makeText(context, "파일 공유 설정이 아직 안 됐어요.", Toast.LENGTH_SHORT).show()
+                    }
+                    .semantics { contentDescription = "파일 첨부" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (uploading) Text("…", color = Ui.Accent, fontWeight = FontWeight.Bold)
+                else LineIcon(listOf("m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"), Ui.Accent, Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                placeholder = { Text("메시지 입력", color = Ui.Sub.copy(alpha = 0.7f)) },
+                maxLines = 4, shape = RoundedCornerShape(Ui.RCard),
+                colors = glassFieldColors(),
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(Ui.RCard)).frosted(14.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            // 전송: 파란 동그라미 (v5)
+            Box(
+                Modifier.padding(bottom = 8.dp).size(44.dp).clip(RoundedCornerShape(50))
+                    .background(if (draft.isNotBlank()) Ui.Accent else Ui.Disabled)
+                    .clickable(enabled = draft.isNotBlank()) {
+                        TeamChat.send(teamId, me, draft, onError)
+                        draft = ""
+                    }
+                    .semantics { contentDescription = "전송" },
+                contentAlignment = Alignment.Center,
+            ) { CatIcon("send", Ui.OnAccent, Modifier.size(20.dp)) }
+        }
+        // 탭 바는 아래에 따로 있으니 조금만 띄운다
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun DayDivider(label: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(
+            label, fontSize = 12.sp, color = Ui.Sub, fontWeight = FontWeight.Medium,
+            modifier = Modifier.glassLite(RoundedCornerShape(50), 12.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/**
+ * 말풍선. 내 메시지는 오른쪽 보라색, 다른 사람은 왼쪽 흰색에 "이름 (직책)"을 붙인다.
+ * 이름·직책은 지금 멤버 정보를 우선 쓰므로, 나중에 바꿔도 예전 메시지까지 새 이름으로 보인다.
+ */
+@Composable
+private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = if (showName) 6.dp else 0.dp),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        if (showName && !mine) {
+            val name = member?.name?.ifBlank { null } ?: m.name
+            val title = member?.title ?: m.title
+            Text(
+                memberText(name, title, Ui.Sub.copy(alpha = 0.6f)), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Ui.Sub,
+                modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            val time = @Composable {
+                Text(Fmt.time(m.sentAt), fontSize = 12.sp, color = Ui.Sub, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            if (mine) time()
+            val shape = RoundedCornerShape(Ui.RCard)
+            val f = m.file
+            if (f != null) FileBubble(f, mine)
+            else Text(
+                m.text,
+                fontSize = 15.sp, lineHeight = 22.sp,
+                color = if (mine) Ui.OnAccent else Ui.Ink,
+                modifier = Modifier
+                    .widthIn(max = 260.dp)
+                    .then(
+                        if (mine) Modifier.clip(shape).background(Ui.AccentBrush)
+                        else Modifier.clip(shape).background(Ui.Bubble)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            )
+            if (!mine) time()
+        }
+    }
+}
+
+/** 첨부파일 말풍선: 사진은 미리보기, 그 외는 파일 카드. 누르면 브라우저·뷰어로 연다. */
+@Composable
+private fun FileBubble(f: SharedFile, mine: Boolean) {
+    val context = LocalContext.current
+    val open = {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(f.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (e: Exception) { Toast.makeText(context, "파일을 열 앱이 없어요.", Toast.LENGTH_SHORT).show() }
+    }
+    val shape = RoundedCornerShape(Ui.RCard)
+    if (f.isImage) {
+        AsyncImage(
+            model = f.url, contentDescription = f.name, contentScale = ContentScale.Crop,
+            modifier = Modifier.size(width = 220.dp, height = 160.dp).clip(shape).background(Ui.Surface2).border(1.dp, Ui.Line, shape).clickable { open() },
+        )
+    } else {
+        Row(
+            Modifier.widthIn(max = 260.dp)
+                .then(if (mine) Modifier.clip(shape).background(Ui.AccentBrush) else Modifier.clip(shape).background(Ui.Bubble))
+                .clickable { open() }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(Ui.RBadge)).background(if (mine) Color(0x33FFFFFF) else Ui.AccentSoft),
+                contentAlignment = Alignment.Center,
+            ) { CategoryIcon(Category.ASSIGNMENT, if (mine) Ui.OnAccent else Ui.Accent, Modifier.size(18.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(f.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (mine) Ui.OnAccent else Ui.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(FileShare.sizeLabel(f.size), fontSize = 12.sp, color = if (mine) Ui.OnAccent.copy(alpha = 0.8f) else Ui.Sub)
+            }
+        }
+    }
+}
+
+/**
+ * 채팅방 서랍 (카카오톡 채팅방 서랍처럼): 이 채팅방에서 주고받은 사진·파일·링크를 한곳에서 본다.
+ * 누르면 브라우저·뷰어로 연다.
+ */
+@Composable
+fun ChatDrawer(teamId: String, members: Map<String, Member>) {
+    val context = LocalContext.current
+    var tab by remember { mutableStateOf(0) }
+    var files by remember { mutableStateOf<List<ChatMessage>?>(null) }
+    var links by remember { mutableStateOf<List<Pair<ChatMessage, String>>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(teamId) {
+        try {
+            files = TeamChat.files(teamId)
+            links = TeamChat.links(teamId)
+        } catch (e: Exception) {
+            error = Session.message(e)
+        }
+    }
+    val open = { url: String ->
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (e: Exception) { Toast.makeText(context, "열 수 있는 앱이 없어요.", Toast.LENGTH_SHORT).show() }
+    }
+    fun who(m: ChatMessage) = members[m.uid]?.name?.ifBlank { null } ?: m.name
+    val photos = files.orEmpty().filter { it.file?.isImage == true }
+    val docs = files.orEmpty().filter { it.file?.isImage == false }
+
+    Column(Modifier.fillMaxSize()) {
+        Segmented(
+            listOf("사진 ${photos.size}", "파일 ${docs.size}", "링크 ${links.orEmpty().size}"), tab,
+            modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp),
+        ) { tab = it }
+        val loading = files == null && error == null
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val empty = when (tab) { 0 -> photos.isEmpty(); 1 -> docs.isEmpty(); else -> links.orEmpty().isEmpty() }
+            when {
+                error != null -> item { DrawerNote(error!!) }
+                loading -> item { DrawerNote("불러오는 중…") }
+                empty -> item { DrawerNote(when (tab) { 0 -> "아직 주고받은 사진이 없어요."; 1 -> "아직 주고받은 파일이 없어요."; else -> "최근 대화에 링크가 없어요." }) }
+                tab == 0 -> {
+                    // 사진: 3칸 바둑판, 달마다 묶는다
+                    photos.groupBy { Fmt.day(it.sentAt).let { d -> "${d.year}년 ${d.monthValue}월" } }.forEach { (month, list) ->
+                        item(key = "m-$month") { Text(month, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ui.Sub2, modifier = Modifier.padding(top = 8.dp)) }
+                        items(list.chunked(3), key = { it.first().id }) { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                row.forEach { m ->
+                                    AsyncImage(
+                                        model = m.file!!.url, contentDescription = m.file.name, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(Ui.RBadge)).background(Ui.Surface2)
+                                            .clickable { open(m.file.url) },
+                                    )
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+                tab == 1 -> items(docs, key = { it.id }) { m ->
+                    val f = m.file!!
+                    DrawerRow(
+                        icon = { CategoryIcon(Category.ASSIGNMENT, Ui.Accent, Modifier.size(20.dp)) },
+                        title = f.name, sub = "${FileShare.sizeLabel(f.size)} · ${Fmt.date(m.sentAt)} · ${who(m)}",
+                    ) { open(f.url) }
+                }
+                else -> items(links.orEmpty(), key = { "${it.first.id}-${it.second}" }) { (m, url) ->
+                    DrawerRow(
+                        icon = { LineIcon(listOf("M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"), Ui.Accent, Modifier.size(20.dp)) },
+                        title = url.removePrefix("https://").removePrefix("http://"), sub = "${Fmt.date(m.sentAt)} · ${who(m)}",
+                    ) { open(url) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerNote(text: String) {
+    Text(text, color = Ui.Sub, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp))
+}
+
+/** 서랍의 파일·링크 한 줄: 아이콘 타일 + 이름 + 크기·날짜·보낸 사람. */
+@Composable
+private fun DrawerRow(icon: @Composable () -> Unit, title: String, sub: String, onClick: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth(), onClick = onClick) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(Ui.RControl)).background(Ui.AccentSoft), contentAlignment = Alignment.Center) { icon() }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, fontSize = 12.sp, color = Ui.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** 하단 탭의 채팅 아이콘: 말풍선 (다른 아이콘과 같은 선 아이콘 세트). */
+@Composable
+fun ChatIcon(color: Color, modifier: Modifier = Modifier.size(24.dp)) =
+    LineIcon(listOf("M7.9 20A9 9 0 1 0 4 16.1L2 22Z"), color, modifier)

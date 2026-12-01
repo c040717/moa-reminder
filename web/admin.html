@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="google-adsense-account" content="ca-pub-2186303001678633">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>모아 통계</title>
+<link rel="icon" href="icon-192.png?v=2026-12">
+<style>
+  :root { --ink: #1b1d29; --sub: #5f6b7a; --accent: #2563eb; --accent2: #4c86f9; --green: #16a34a; --line: #e3e7ef; --bg: #f4f6fb; --card: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #eef1f7; --sub: #a9b3c2; --accent: #7aa5ff; --accent2: #9dbdff; --green: #4ade80; --line: #2a3140; --bg: #11151e; --card: #1a202c; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  header img { width: 36px; height: 36px; border-radius: 10px; }
+  header h1 { font-size: 22px; margin: 0; flex: 1; }
+  button { font: inherit; cursor: pointer; border-radius: 999px; padding: 9px 16px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+  .kpi .v { font-size: 30px; font-weight: 800; line-height: 1.1; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .k { color: var(--sub); font-size: 13px; }
+  .kpi .s { color: var(--sub); font-size: 12px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--sub); margin-bottom: 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  svg text { fill: var(--sub); font-size: 11px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 7px 4px; border-top: 1px solid var(--line); text-align: left; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .msg { color: var(--sub); text-align: center; padding: 40px 0; }
+  .err { color: #dc2626; }
+  @media (max-width: 720px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="icon-192.png" alt=""><h1>모아 다운로드 통계</h1><span id="who" style="color:var(--sub);font-size:13px"></span><button id="refresh" hidden>새로고침</button><button id="logout" hidden>로그아웃</button></header>
+  <div id="app"><p class="msg">불러오는 중…</p></div>
+</main>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { firebaseConfig } from "./config.js";
+
+  const FN = "https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site";
+  const auth = getAuth(initializeApp(firebaseConfig));
+  const $app = document.getElementById("app");
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const PLAT = { android: "안드로이드", ios: "아이폰·아이패드", pc: "PC", other: "기타" };
+
+  function loginView(msg) {
+    $app.innerHTML = `<div class="card msg"><p>모아 리더 계정으로 로그인하면 통계를 볼 수 있어요.</p>
+      ${msg ? `<p class="err">${esc(msg)}</p>` : ""}<button class="primary" id="login">Google로 로그인</button></div>`;
+    document.getElementById("login").onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => loginView(e.message));
+  }
+
+  /** 최근 30일 막대 그래프 (방문 = 파랑, 다운로드 = 초록). */
+  function chart(days) {
+    const map = new Map(days.map((d) => [d.day, d]));
+    const list = [];
+    for (let i = 29; i >= 0; i--) {
+      const key = new Date(Date.now() + 9 * 3600e3 - i * 86400e3).toISOString().slice(0, 10);
+      list.push(map.get(key) || { day: key, visits: 0, downloads: 0 });
+    }
+    const max = Math.max(1, ...list.map((d) => Math.max(d.visits, d.downloads)));
+    const W = 900, H = 220, pad = 28, bw = (W - pad * 2) / list.length;
+    const y = (v) => H - 24 - (v / max) * (H - 48);
+    let bars = "";
+    list.forEach((d, i) => {
+      const x = pad + i * bw;
+      bars += `<rect x="${x + 2}" y="${y(d.visits)}" width="${bw / 2 - 2}" height="${H - 24 - y(d.visits)}" rx="2" fill="var(--accent2)"><title>${d.day} 방문 ${d.visits}</title></rect>`;
+      bars += `<rect x="${x + bw / 2}" y="${y(d.downloads)}" width="${bw / 2 - 2}" height="${H - 24 - y(d.downloads)}" rx="2" fill="var(--green)"><title>${d.day} 다운로드 ${d.downloads}</title></rect>`;
+      if (i % 5 === 0 || i === list.length - 1) bars += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${d.day.slice(5).replace("-", "/")}</text>`;
+    });
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="최근 30일 방문과 다운로드">
+      <line x1="${pad}" x2="${W - pad}" y1="${H - 24}" y2="${H - 24}" stroke="var(--line)"/>
+      <text x="${pad}" y="14">최대 ${max}</text>${bars}</svg>`;
+  }
+
+  function table(obj, label) {
+    const rows = Object.entries(obj).sort((a, b) => b[1] - a[1]);
+    if (!rows.length) return `<p style="color:var(--sub);margin:0">아직 없어요.</p>`;
+    return `<table><tr><th>${label}</th><th class="n">방문</th></tr>${rows.map(([k, v]) => `<tr><td>${esc(PLAT[k] || k)}</td><td class="n">${v}</td></tr>`).join("")}</table>`;
+  }
+
+  async function load() {
+    $app.innerHTML = `<p class="msg">불러오는 중…</p>`;
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const r = await fetch(FN, { method: "POST", headers: { "Content-Type": "application/json", "x-moa-token": token }, body: JSON.stringify({ action: "stats" }) });
+      const s = await r.json();
+      if (!r.ok) throw new Error(s.error || `오류 ${r.status}`);
+      const today = s.days.find((d) => d.day === new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10)) || { visits: 0, visitors: 0, downloads: 0 };
+      $app.innerHTML = `
+        <div class="kpis">
+          <div class="card kpi"><div class="k">전체 다운로드</div><div class="v">${s.total.downloads}</div><div class="s">최근 90일 ${s.last90.downloaders}명</div></div>
+          <div class="card kpi"><div class="k">전체 방문</div><div class="v">${s.total.visits}</div><div class="s">최근 90일 방문자 ${s.last90.visitors}명</div></div>
+          <div class="card kpi"><div class="k">오늘 방문</div><div class="v">${today.visits}</div><div class="s">방문자 ${today.visitors}명</div></div>
+          <div class="card kpi"><div class="k">오늘 다운로드</div><div class="v">${today.downloads}</div><div class="s">다운로드 전환 ${s.last90.visitors ? Math.round((s.last90.downloaders / s.last90.visitors) * 100) : 0}%</div></div>
+        </div>
+        <div class="card"><h2>최근 30일</h2>
+          <div class="legend"><span><i style="background:var(--accent2)"></i>방문</span><span><i style="background:var(--green)"></i>다운로드</span></div>
+          ${chart(s.days)}</div>
+        <div class="grid2">
+          <div class="card"><h2>접속 기기</h2>${table(s.platforms, "기기")}</div>
+          <div class="card"><h2>들어온 곳</h2>${table(s.refs, "사이트")}</div>
+        </div>
+        <p style="color:var(--sub);font-size:12px;margin-top:14px">같은 사람이 30분 안에 다시 열면 방문 1번으로 셉니다. 방문자는 브라우저마다 만든 무작위 번호로 구분해요(이름·IP 저장 안 함).</p>`;
+    } catch (e) {
+      $app.innerHTML = `<div class="card msg"><p class="err">${esc(e.message)}</p></div>`;
+    }
+  }
+
+  document.getElementById("refresh").onclick = load;
+  document.getElementById("logout").onclick = () => signOut(auth);
+  onAuthStateChanged(auth, (u) => {
+    document.getElementById("refresh").hidden = !u;
+    document.getElementById("logout").hidden = !u;
+    document.getElementById("who").textContent = u ? (u.displayName || "") : "";
+    if (u) load(); else loginView();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "updatedAt": "2026-12-01T09:00:00+09:00",
+  "items": [
+    { "id": "r2-ex01", "title": "(예시) 브랜드 SNS 서포터즈 3기", "org": "예시 식품", "fields": ["마케팅·콘텐츠"], "deadline": "2026-12-03", "always": false, "link": "https://example.com/a", "apply": "홈페이지 지원서", "period": "2027.01~2027.03", "target": "대학생", "addedAt": "2026-11-30" },
+    { "id": "r3-ex02", "title": "(예시) 대학생 금융 기자단", "org": "예시 은행", "fields": ["금융·경제", "기자단·에디터"], "deadline": "2026-12-05", "always": false, "link": "https://example.com/b", "apply": "이메일 접수", "period": "2027.01~2027.06", "target": "대학생·휴학생", "addedAt": "2026-12-01" },
+    { "id": "r4-ex03", "title": "(예시) 겨울 해커톤 2027", "org": "예시 테크", "fields": ["해커톤·개발"], "deadline": "2026-12-10", "always": false, "link": "https://example.com/c", "apply": "팀 단위 온라인 신청", "period": "2027.01.15~01.16", "target": "대학생 3~5인 팀", "addedAt": "2026-11-25" },
+    { "id": "r5-ex04", "title": "(예시) UX 디자인 챌린지", "org": "예시 디자인재단", "fields": ["디자인", "공모전"], "deadline": "2026-12-20", "always": false, "link": "https://example.com/d", "apply": "포트폴리오 제출", "period": "-", "target": "대학생", "addedAt": "2026-11-28" },
+    { "id": "r6-ex05", "title": "(예시) 증권사 체험형 인턴", "org": "예시 증권", "fields": ["금융·경제", "인턴"], "deadline": "2026-12-15", "always": false, "link": "https://example.com/e", "apply": "채용 사이트", "period": "2027.01~02 (8주)", "target": "3~4학년", "addedAt": "2026-12-01" },
+    { "id": "r7-ex06", "title": "(예시) 지역 아동 교육 봉사단", "org": "예시 재단", "fields": ["봉사·사회공헌"], "deadline": "", "always": true, "link": "https://example.com/f", "apply": "상시 신청", "period": "학기 중 주 1회", "target": "대학생", "addedAt": "2026-11-20" }
+  ]
+}

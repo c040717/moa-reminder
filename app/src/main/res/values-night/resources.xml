@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 다크 모드: 앱 화면은 Compose에서 다크 색을 쓴다. 켜질 때 흰 화면이 번쩍이지 않게 창 바탕도 어둡게 -->
+    <style name="Theme.Reminder" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#111318</item>
+    </style>
+    <style name="Theme.Reminder.Sheet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Translucent</item>
+    </style>
+
+    <!-- 위젯·잠금화면 카드 색 (Figma 「모아 색」 Dark) -->
+    <color name="widget_text">#E6E9EE</color>
+    <color name="widget_sub">#B0B8C4</color>
+    <color name="widget_subtle">#9AA4B2</color>
+    <color name="widget_accent">#7FA8F5</color>
+    <color name="widget_accent_text">#93B4F8</color>
+    <color name="widget_on_accent">#0B1220</color>
+    <color name="widget_danger">#FF8A8F</color>
+    <color name="widget_soft">#1E2A44</color>
+    <color name="widget_soft_line">#33507F</color>
+    <color name="widget_dim">#5F6B7A</color>
+    <color name="glass_check_fill">#14FFFFFF</color>
+    <color name="glass_check_line">#66FFFFFF</color>
+    <color name="glass_divider">#1FFFFFFF</color>
+</resources>

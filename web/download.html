@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="google-adsense-account" content="ca-pub-2186303001678633">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>모아 다운로드</title>
+<meta name="description" content="개인 일정은 나만, 필요한 일정은 팀 공지로. 팀플·알바 일정과 LMS 마감을 한곳에 모아 주는 앱, 모아.">
+<meta property="og:title" content="모아 — 일정은 모아가 챙길게요">
+<meta property="og:description" content="팀 일정·공지·채팅, LMS 마감까지 한곳에">
+<meta property="og:image" content="https://team-reminder-95157.web.app/img/og.jpg">
+<meta name="theme-color" content="#0d0021">
+<link rel="icon" href="icon-192.png?v=2026-12">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2026-12">
+<style>
+  :root {
+    --blue: #007bff; --amber: #f7be00; --indigo: #0d0021; --ink-dark: #05010d;
+    --white: #fff; --black: #000; --carbon: #333; --slate: #595959; --steel: #737373;
+    --silver: #cfcfcf; --linen: #faf8f7; --red: #d92d20;
+    --font: system-ui, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", "Noto Sans KR", sans-serif;
+    --shadow-card: 0 0 0 1px rgba(0,0,0,.04), 0 1px 1px .5px rgba(0,0,0,.02), 0 3px 3px 1.5px rgba(0,0,0,.02),
+                   0 6px 6px -3px rgba(0,0,0,.02), 0 12px 12px -6px rgba(0,0,0,.02), 0 24px 24px -12px rgba(0,0,0,.02);
+    --shadow-nav: 0 1px 1px .5px rgba(0,0,0,.03), 0 3px 3px 1.5px rgba(0,0,0,.03), 0 6px 6px -3px rgba(0,0,0,.03),
+                  0 12px 12px -6px rgba(0,0,0,.03), 0 24px 24px -12px rgba(0,0,0,.03);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--white); color: var(--black); font: 16px/1.5 var(--font); letter-spacing: -0.006em; overflow-x: hidden; }
+  a { color: inherit; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+
+  /* 상단 안내 띠 */
+  .announce { background: var(--indigo); color: #fff; font-size: 13px; font-weight: 500; text-align: center; padding: 9px 16px; }
+  .announce a { color: #fff; opacity: .8; text-decoration: none; margin-left: 6px; }
+  .announce a:hover { opacity: 1; }
+
+  /* 떠 있는 내비 알약 */
+  .nav-row { position: sticky; top: 12px; z-index: 10; padding: 12px 16px 0; }
+  .nav {
+    max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 6px;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(0,0,0,.06); border-radius: 999px; padding: 7px 7px 7px 10px; box-shadow: var(--shadow-nav);
+  }
+  .nav .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; text-decoration: none; margin-right: auto; }
+  .nav .logo img { width: 30px; height: 30px; border-radius: 9px; }
+  .nav .links a { font-size: 15px; font-weight: 500; text-decoration: none; padding: 6px 10px; border-radius: 999px; color: var(--carbon); }
+  .nav .links a:hover { background: var(--linen); color: var(--black); }
+  .ghost { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(0,0,0,.5); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .ghost svg { width: 15px; height: 15px; }
+
+  /* 버튼 */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; padding: 13px 24px; font: 600 15px/1 var(--font); text-decoration: none; border: 0; cursor: pointer; transition: transform .15s ease, filter .15s ease; }
+  .btn:hover { transform: translateY(-1px); filter: brightness(1.03); }
+  .btn svg { width: 18px; height: 18px; }
+  .btn.amber { background: var(--amber); color: #000; }
+  .btn.line { background: transparent; color: #000; border: 1px solid rgba(0,0,0,.18); }
+  .btn.dark { background: var(--ink-dark); color: #fff; border: 1px solid rgba(255,255,255,.18); }
+
+  /* 히어로 */
+  .hero { text-align: center; padding-top: 64px; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--slate); background: var(--linen); border: 1px solid rgba(0,0,0,.05); border-radius: 999px; padding: 6px 12px 6px 6px; }
+  .eyebrow img { width: 22px; height: 22px; border-radius: 999px; }
+  h1 { font-size: 56px; line-height: 1.08; letter-spacing: -0.025em; font-weight: 700; margin: 20px auto 16px; max-width: 760px; }
+  .lead { font-size: 17px; line-height: 1.6; letter-spacing: -0.01em; color: var(--carbon); max-width: 560px; margin: 0 auto 28px; }
+  .cta { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .meta { font-size: 13px; color: var(--steel); margin-top: 14px; }
+
+  /* 폰 + 떠 있는 알림 카드 */
+  .stage { position: relative; height: 640px; margin: 56px auto 0; max-width: 980px; }
+  .phone {
+    position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 300px; height: 620px;
+    background: #111; border-radius: 48px; padding: 12px; box-shadow: 0 30px 60px -20px rgba(13,0,33,.35), 0 0 0 1px rgba(0,0,0,.08);
+  }
+  .phone::before { content: ""; position: absolute; top: 22px; left: 50%; transform: translateX(-50%); width: 84px; height: 24px; background: #111; border-radius: 999px; z-index: 2; }
+  .phone .screen { width: 100%; height: 100%; border-radius: 37px; overflow: hidden; background: #e9e3fa; }
+  .phone .screen img { width: 100%; display: block; padding-top: 30px; background: linear-gradient(#e7eefb, #e7eefb) top / 100% 30px no-repeat; }
+  .note-card {
+    position: absolute; width: 270px; background: #fff; border-radius: 20px; padding: 14px 16px; text-align: left;
+    box-shadow: var(--shadow-card), 0 18px 40px -18px rgba(13,0,33,.18); display: flex; gap: 12px; align-items: flex-start;
+    border-left: 3px solid transparent; animation: float 6s ease-in-out infinite;
+  }
+  .note-card .ic { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; flex: none; font-size: 16px; background: var(--linen); }
+  .note-card .ic img { width: 32px; height: 32px; border-radius: 999px; }
+  .note-card b { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.35; }
+  .note-card span { display: block; font-size: 13px; color: var(--steel); line-height: 1.4; margin-top: 2px; }
+  .note-card small { display: block; font-size: 12px; color: var(--steel); margin-top: 4px; }
+  .c1 { left: 0; top: 70px; transform: rotate(-3deg); border-left-color: var(--blue); }
+  .c2 { left: 30px; top: 330px; transform: rotate(2deg); border-left-color: var(--amber); animation-delay: -2s; }
+  .c3 { right: 0; top: 40px; transform: rotate(3deg); animation-delay: -1s; }
+  .c4 { right: 20px; top: 300px; transform: rotate(-2deg); border-left-color: var(--red); animation-delay: -3s; }
+  .c5 { right: 70px; top: 500px; transform: rotate(1.5deg); animation-delay: -4s; }
+  @keyframes float { 50% { translate: 0 -8px; } }
+  @media (prefers-reduced-motion: reduce) { .note-card { animation: none; } html { scroll-behavior: auto; } }
+
+  /* 어두운 구역 */
+  .dark { background: linear-gradient(180deg, #ffffff 0, #ffffff 40px, var(--indigo) 40px); }
+  .dark-inner { background: radial-gradient(60% 40% at 50% 0%, rgba(37,1,96,.9), transparent 70%), var(--indigo); color: #fff; padding: 96px 0 80px; }
+  .dark h2 { font-size: 56px; line-height: 1.08; letter-spacing: -0.025em; font-weight: 700; text-align: center; margin: 0 auto 16px; max-width: 760px; }
+  .dark .sub { color: var(--silver); font-size: 17px; line-height: 1.6; text-align: center; max-width: 560px; margin: 0 auto 48px; }
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .feature { background: var(--ink-dark); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 24px; }
+  .feature .num { width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); font-size: 16px; margin-bottom: 14px; }
+  .feature b { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 6px; }
+  .feature p { margin: 0; color: rgba(255,255,255,.62); font-size: 15px; line-height: 1.55; }
+
+  .dark h2.section-title { font-size: 32px; line-height: 1.15; letter-spacing: -0.025em; font-weight: 700; text-align: center; margin: 96px auto 12px; }
+  .section-sub { text-align: center; color: var(--silver); font-size: 16px; margin: 0 0 36px; }
+  .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .shots figure { margin: 0; background: var(--ink-dark); border: 1px solid rgba(255,255,255,.08); border-radius: 20px; padding: 10px; }
+  .shots img { width: 100%; display: block; border-radius: 12px; }
+  .shots figcaption { font-size: 13px; color: rgba(255,255,255,.62); text-align: center; padding: 10px 4px 4px; }
+
+  .install { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .step-card { background: var(--ink-dark); border: 1px solid rgba(255,255,255,.08); border-radius: 16px; padding: 26px; }
+  .step-card h3 { font-size: 22px; letter-spacing: -0.025em; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+  .step-card h3 .tag { font-size: 12px; font-weight: 600; color: #000; background: var(--amber); border-radius: 999px; padding: 3px 10px; letter-spacing: 0; }
+  .step-card h3 .tag.blue { background: var(--blue); color: #fff; }
+  .step-card ol { margin: 0; padding: 0; list-style: none; counter-reset: s; }
+  .step-card li { counter-increment: s; position: relative; padding: 0 0 14px 38px; color: rgba(255,255,255,.78); font-size: 15px; line-height: 1.55; }
+  .step-card li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: rgba(255,255,255,.08); color: #fff; }
+  .step-card li b { color: #fff; }
+  .step-card .hint { font-size: 13px; color: rgba(255,255,255,.5); margin: 4px 0 0; }
+  .step-card a { color: #fff; }
+
+  .final { text-align: center; margin-top: 96px; }
+  .final img { width: 140px; animation: float 5s ease-in-out infinite; }
+  .final h2 { margin-top: 16px; }
+  .final .cta { margin-top: 8px; }
+
+  footer { background: var(--indigo); color: rgba(255,255,255,.5); font-size: 13px; text-align: center; padding: 28px 16px 40px; border-top: 1px solid rgba(255,255,255,.06); }
+  footer a { color: rgba(255,255,255,.75); text-decoration: none; margin: 0 6px; }
+  footer p { margin: 6px 0; }
+
+  @media (max-width: 900px) {
+    .nav .links { display: none; }
+    h1, .dark h2 { font-size: 40px; }
+    .stage { height: auto; display: flex; flex-direction: column; align-items: center; gap: 12px; padding-bottom: 8px; }
+    .phone { position: relative; left: auto; transform: none; width: 264px; height: 546px; margin-bottom: 8px; order: -1; }
+    .note-card { position: relative; left: auto !important; right: auto !important; top: auto !important; width: min(340px, 100%); }
+    .c3, .c5 { display: none; }
+    .features, .install { grid-template-columns: 1fr; }
+    .shots { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 480px) {
+    h1, .dark h2 { font-size: 34px; }
+    .dark h2.section-title { font-size: 26px; }
+    .cta .btn { width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="announce">✨ 모아 1.9 · 새 아이콘, 회원 탈퇴, 아이폰 알림이 추가됐어요 <a href="#install">설치 방법 →</a></div>
+
+  <div class="nav-row">
+    <nav class="nav">
+      <a class="logo" href="#top"><img src="icon-192.png" alt="">모아</a>
+      <span class="links"><a href="#features">기능</a><a href="#screens">화면</a><a href="#install">설치 방법</a></span>
+      <a class="ghost" href="./"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>웹으로 열기</a>
+    </nav>
+  </div>
+
+  <main id="top">
+    <section class="hero wrap">
+      <span class="eyebrow"><img src="moa.png" alt="">팀플 · 알바 · 동아리 일정 앱</span>
+      <h1>일정은 모아가 챙길게요</h1>
+      <p class="lead">개인 일정은 나만 보고, 필요한 일정은 체크 하나로 팀 공지로. 팀플·알바 일정과 LMS 마감까지 한곳에 모아요.</p>
+      <div class="cta">
+        <a class="btn amber dl-android" href="#">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+          안드로이드 앱 받기
+        </a>
+        <a class="btn line" href="#iphone">아이폰은 웹앱으로</a>
+      </div>
+      <p class="meta">무료 · 버전 2.6 · 약 21MB · 안드로이드 8.0 이상</p>
+
+      <div class="stage" aria-hidden="true">
+        <div class="note-card c1"><div class="ic">📢</div><div><b>새 팀 공지가 올라왔어요</b><span>[마케팅 팀플] 중간발표 자료 마감 · 금 23:59</span></div></div>
+        <div class="note-card c2"><div class="ic">⏰</div><div><b>내일 마감이에요</b><span>빅데이터개론 · Week 11 Project Report</span><small>LMS에서 자동으로 가져왔어요</small></div></div>
+        <div class="phone"><div class="screen"><img src="img/app-list.jpg" alt="모아 내 일정 화면"></div></div>
+        <div class="note-card c3"><div class="ic"><img src="moa.png" alt=""></div><div><b>민수 <span style="display:inline;color:var(--steel);font-weight:400">(자료조사)</span></b><span>자료 조사한 거 공유 폴더에 올렸어요!</span></div></div>
+        <div class="note-card c4"><div class="ic">🎬</div><div><b>강의 영상 1시간 뒤 마감</b><span>인공지능개론 · 11주차 강의</span></div></div>
+        <div class="note-card c5"><div class="ic">✅</div><div><b>카페 마감 교대 완료</b><span>보관함에 7일 동안 남아요</span></div></div>
+      </div>
+    </section>
+
+    <section class="dark" id="features">
+      <div class="dark-inner">
+        <div class="wrap">
+          <h2>흩어진 일정을<br>한 화면에</h2>
+          <p class="sub">단톡방 공지, LMS 과제, 알바 스케줄. 이제 여기저기 찾아다니지 않아도 돼요.</p>
+          <div class="features">
+            <div class="feature"><div class="num">✓</div><b>개인 일정 + 팀 공지</b><p>나만 보는 리마인더로 쓰다가, 필요한 일정만 체크해서 그룹 전체에 공지해요.</p></div>
+            <div class="feature"><div class="num">◎</div><b>여러 그룹을 한 화면에</b><p>팀플, 알바, 동아리 일정을 모아 보고 반영할 그룹만 골라요.</p></div>
+            <div class="feature"><div class="num">☺</div><b>그룹마다 이름·직책</b><p>팀플에선 팀장, 알바에선 매니저처럼 "이름 (직책)"으로 보여요.</p></div>
+            <div class="feature"><div class="num">▤</div><b>LMS 마감 자동 수집</b><p>과제와 강의 영상 마감을 과목별로 가져와요. 내 기기에만 저장돼요.</p></div>
+            <div class="feature"><div class="num">◔</div><b>놓치지 않는 알림</b><p>새 팀 공지와 채팅, 마감 하루 전과 1시간 전에 알려 줘요.</p></div>
+            <div class="feature"><div class="num">✉</div><b>그룹 채팅과 파일</b><p>그룹마다 채팅방이 있고, 사진과 파일도 바로 공유해요.</p></div>
+          </div>
+
+          <h2 class="section-title" id="screens">실제 앱 화면</h2>
+          <p class="section-sub">개발한 앱을 그대로 캡처했어요</p>
+          <div class="shots">
+            <figure><img src="img/shot1.jpg" alt="내 일정 화면" loading="lazy"><figcaption>내 일정</figcaption></figure>
+            <figure><img src="img/shot2.jpg" alt="일정 등록 화면" loading="lazy"><figcaption>체크 하나로 팀 공지</figcaption></figure>
+            <figure><img src="img/shot3.jpg" alt="LMS 과제와 강의 영상" loading="lazy"><figcaption>LMS 마감 자동 수집</figcaption></figure>
+            <figure><img src="img/shot4.jpg" alt="달력 화면" loading="lazy"><figcaption>한 달 일정을 한눈에</figcaption></figure>
+          </div>
+
+          <h2 class="section-title" id="install">설치 방법</h2>
+          <p class="section-sub">1분이면 끝나요</p>
+          <div class="install">
+            <div class="step-card">
+              <h3>안드로이드 <span class="tag">앱</span></h3>
+              <ol>
+                <li><b>안드로이드 앱 받기</b>를 눌러 파일을 받아요.</li>
+                <li>다운로드 알림이나 "내 파일"에서 <b>moa.apk</b>를 열어요.</li>
+                <li>"출처를 알 수 없는 앱" 안내가 나오면 <b>이 출처 허용</b>을 켜고 설치해요.</li>
+                <li>Play 프로텍트 안내가 나오면 <b>무시하고 설치</b>를 눌러요.</li>
+              </ol>
+              <p class="hint">스토어 등록 전이라 나오는 안내예요. 테스트 앱으로 받은 모아가 있으면 먼저 지운 뒤 설치해 주세요.</p>
+            </div>
+            <div class="step-card" id="iphone">
+              <h3>아이폰 <span class="tag blue">웹앱</span></h3>
+              <ol>
+                <li>Safari로 <a href="./">team-reminder-95157.web.app</a>을 열어요.</li>
+                <li>아래 <b>공유</b> 버튼 → <b>홈 화면에 추가</b>를 눌러요.</li>
+                <li>홈 화면의 모아 아이콘으로 열고, 그룹 화면에서 <b>알림 켜기</b>를 눌러요.</li>
+              </ol>
+              <p class="hint">알림은 iOS 16.4 이상에서 받을 수 있어요.</p>
+            </div>
+          </div>
+
+          <div class="final">
+            <img src="moa.png" alt="모아 마스코트">
+            <h2>오늘 마감,<br>모아가 먼저 알려 줄게요</h2>
+            <div class="cta">
+              <a class="btn amber dl-android" href="#">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+                안드로이드 앱 받기
+              </a>
+              <a class="btn dark" href="./">웹으로 바로 쓰기</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>© 2026 모아 · <a href="privacy.html">개인정보처리방침</a><a href="privacy.html#delete">계정 삭제</a></p>
+    <p>방문·다운로드 수를 세기 위해 브라우저에 무작위 번호 하나만 저장해요. 이름·IP는 저장하지 않아요.</p>
+  </footer>
+
+<script>
+  // 방문·다운로드 집계 (Supabase "site" 함수). 실패해도 페이지와 다운로드는 그대로 동작한다
+  const FN = "https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site";
+  let visitor = "anon";
+  try {
+    visitor = localStorage.getItem("moa-visitor") || "";
+    if (!visitor) { visitor = crypto.randomUUID(); localStorage.setItem("moa-visitor", visitor); }
+  } catch { visitor = "anon"; }
+  // 내 PC 미리보기(localhost)는 세지 않는다
+  if (location.hostname !== "localhost") fetch(FN, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "visit", visitor, page: "download", ref: document.referrer }),
+    keepalive: true,
+  }).catch(() => {});
+  const dl = `${FN}?action=download&p=android&v=${encodeURIComponent(visitor)}`;
+  document.querySelectorAll(".dl-android").forEach((a) => { a.href = dl; });
+</script>
+</body>
+</html>

@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="google-adsense-account" content="ca-pub-2186303001678633">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>모아 다운로드 A</title>
+<meta name="description" content="개인 일정은 나만, 필요한 일정은 팀 공지로. 팀플·알바 일정과 LMS 마감을 한곳에.">
+<meta property="og:image" content="https://team-reminder-95157.web.app/img/og.jpg">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icon-192.png?v=2026-12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Pen+Script&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  /* A안: 골든아워 에디토리얼 (Superhuman 스타일 참고) — 양피지 바탕, 와인색 버튼 하나, 사진 위 반투명 카드 */
+  :root {
+    --wine: #421d24; --violet: #714cb6; --lilac: #d4c7ff; --lagoon: #0c4243;
+    --parch: #f2f0eb; --mist: #e3e3e2; --ink: #292827; --stone: #666; --paper: #fff;
+    --font: "Pretendard Variable", Pretendard, Inter, system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; overflow-x: clip; }
+  body { margin: 0; background: var(--parch); color: var(--ink); font: 460 16px/1.5 var(--font); overflow-x: clip; }
+  a { color: inherit; }
+  body, h1, h2, h3, p, li { word-break: keep-all; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+
+  .announce { background: var(--wine); color: #fff; font: 460 14px/1.3 var(--font); text-align: center; padding: 11px 16px; }
+  .announce a { color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; padding: 3px 10px; margin-left: 10px; text-decoration: none; font-size: 13px; }
+
+  header { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); background: rgba(242,240,235,.72); border-bottom: 1px solid transparent; transition: border-color .2s; }
+  header.scrolled { border-bottom-color: var(--mist); }
+  nav { display: flex; align-items: center; gap: 32px; height: 64px; }
+  .logo { display: flex; align-items: center; gap: 9px; font: 600 18px/1 var(--font); text-decoration: none; margin-right: auto; letter-spacing: -0.02em; }
+  .logo img { width: 30px; height: 30px; border-radius: 8px; }
+  nav .l { text-decoration: none; font-size: 16px; }
+  nav .l:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .btn-lilac { background: var(--lilac); color: var(--ink); border: 1px solid var(--ink); border-radius: 8px; padding: 6px 16px; font: 500 15px/1.4 var(--font); text-decoration: none; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; background: var(--wine); color: #fff; border-radius: 16px; padding: 0 22px; height: 52px; font: 460 17px/1 var(--font); text-decoration: none; transition: background .2s; }
+  .btn:hover { background: #5a2832; }
+  .btn svg { width: 18px; height: 18px; }
+  .link { color: var(--violet); text-decoration: none; }
+  .link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* 히어로: 골든아워 사진 + 왼쪽 제목 + 떠 있는 반투명 카드 */
+  .hero { position: relative; min-height: 720px; display: flex; align-items: center; overflow: hidden; }
+  .hero > img.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 40%; }
+  .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(242,240,235,.55) 0%, rgba(242,240,235,.2) 38%, transparent 60%); }
+  .hero .wrap { position: relative; z-index: 2; width: 100%; }
+  .hero h1 { font: 460 clamp(44px, 6vw, 72px)/1.0 var(--font); letter-spacing: -0.035em; margin: 0 0 22px; max-width: 620px; }
+  .hero p.sub { font-size: 20px; line-height: 1.45; max-width: 480px; margin: 0 0 30px; color: #3a3836; }
+  .hero .row { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+  .hero .meta { margin-top: 16px; font-size: 14px; color: #4a4744; }
+  .float {
+    position: absolute; z-index: 3; background: rgba(255,255,255,.85); border: 1px solid rgba(255,255,255,.4);
+    border-radius: 16px; padding: 14px 16px; width: 270px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 1.4;
+  }
+  .float .av { width: 32px; height: 32px; border-radius: 50%; flex: none; display: grid; place-items: center; background: var(--lilac); font-size: 15px; }
+  .float .av img { width: 32px; height: 32px; border-radius: 50%; }
+  .float b { display: block; font-weight: 600; font-size: 15px; }
+  .float span { color: var(--stone); }
+  .f1 { left: 46%; top: 22%; } .f2 { left: 40%; bottom: 14%; } .f3 { right: 3%; bottom: 8%; }
+
+  /* 쓰는 곳 띠 */
+  .uses { display: grid; grid-template-columns: repeat(6, 1fr); background: var(--paper); border: 1px solid var(--mist); margin: 64px auto 0; }
+  .uses span { padding: 26px 8px; text-align: center; font: 500 17px/1 var(--font); border-right: 1px solid var(--mist); letter-spacing: -0.02em; }
+  .uses span:last-child { border-right: 0; }
+
+  /* 기능: 탭 + 카드 */
+  section.suite { padding: 96px 0 80px; }
+  h2 { font: 460 clamp(34px, 4.5vw, 49px)/1.1 var(--font); letter-spacing: -0.027em; margin: 0 0 16px; }
+  .lead { color: var(--stone); font-size: 18px; max-width: 560px; margin: 0 0 40px; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--paper); border-radius: 8px; overflow: hidden; border: 1px solid var(--mist); }
+  .tab { background: var(--paper); border: 0; border-right: 1px solid var(--mist); padding: 16px; font: 500 16px/1 var(--font); color: var(--ink); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .tab:last-child { border-right: 0; }
+  .tab[aria-selected="true"] { background: var(--lilac); }
+  .tab .ic { font-size: 16px; }
+  .panel { display: none; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .panel.on { display: grid; }
+  .card { background: var(--paper); border-radius: 16px; padding: 28px; }
+  .card h3 { font: 700 19px/1.4 var(--font); margin: 14px 0 6px; letter-spacing: -0.01em; }
+  .card p { margin: 0 0 14px; }
+  .card .ico { width: 34px; height: 34px; border-radius: 10px; background: var(--parch); display: grid; place-items: center; font-size: 17px; }
+  .card.shot { padding: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; background: linear-gradient(180deg, #fff, #f6f3fb); min-height: 380px; }
+  .card.shot img { width: 62%; display: block; border-radius: 20px 20px 0 0; margin-top: 32px; }
+  .stack { display: grid; gap: 16px; align-content: start; }
+
+  /* 진한 청록 띠: 겹친 반투명 사각형 + 손글씨 */
+  .lagoon { background: var(--lagoon); color: #fff; padding: 96px 0; }
+  .lagoon .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+  .collage { position: relative; height: 460px; }
+  .collage .r { position: absolute; border-radius: 16px; opacity: .55; }
+  .collage .r1 { background: var(--lilac); width: 58%; height: 62%; left: 2%; top: 6%; transform: rotate(-4deg); }
+  .collage .r2 { background: #9cc7ff; width: 50%; height: 54%; right: 4%; top: 28%; transform: rotate(5deg); }
+  .collage .r3 { background: #f6b8cf; width: 44%; height: 40%; left: 18%; bottom: 2%; transform: rotate(-2deg); }
+  .collage img { position: absolute; width: 210px; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-3deg); border-radius: 22px; }
+  .collage .hand { position: absolute; font-family: "Nanum Pen Script", cursive; font-size: 34px; color: #fff; line-height: 1; }
+  .collage .h1 { left: 0; top: 0; transform: rotate(-6deg); } .collage .h2 { right: 0; bottom: 10px; transform: rotate(4deg); }
+  .lagoon h2 { color: #fff; font-size: clamp(36px, 5vw, 64px); line-height: 1.0; letter-spacing: -0.028em; }
+  .lagoon p { color: rgba(255,255,255,.8); font-size: 18px; max-width: 460px; }
+  .btn-white { display: inline-block; border: 1px solid #fff; color: #fff; border-radius: 8px; padding: 8px 20px; text-decoration: none; margin-top: 12px; }
+
+  /* 설치 */
+  .install { padding: 96px 0 64px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 32px; }
+  .cols ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 12px; }
+  .cols li { counter-increment: s; display: grid; grid-template-columns: 30px 1fr; }
+  .cols li::before { content: counter(s); font-weight: 700; color: var(--violet); }
+  .cols li b { font-weight: 600; }
+  .hint { color: var(--stone); font-size: 14px; margin: 14px 0 0; }
+  .card h3 small { font: 500 12px/1 var(--font); background: var(--lilac); border-radius: 999px; padding: 4px 9px; margin-left: 8px; vertical-align: 3px; }
+
+  /* 그라데이션 띠 */
+  .glow { margin: 32px 24px 96px; border-radius: 24px; padding: 72px 48px; display: flex; align-items: center; justify-content: space-between; gap: 32px; flex-wrap: wrap;
+    background: radial-gradient(40% 70% at 68% 50%, rgba(113,76,182,.55), transparent 70%), radial-gradient(35% 60% at 93% 50%, rgba(80,140,255,.5), transparent 70%),
+                radial-gradient(45% 50% at 50% 98%, rgba(255,150,190,.55), transparent 70%), radial-gradient(40% 50% at 50% 75%, rgba(120,220,230,.45), transparent 70%), #ece7f2; }
+  .glow h2 { margin: 0; max-width: 560px; }
+  .glow .btn { background: #fff; color: var(--ink); }
+
+  footer { background: var(--wine); color: rgba(255,255,255,.7); padding: 64px 0; font-size: 14px; }
+  footer .wrap { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; }
+  footer h4 { color: #fff; font: 700 14px/1 var(--font); margin: 0 0 14px; }
+  footer a { display: block; text-decoration: none; margin: 0 0 12px; color: rgba(255,255,255,.7); }
+  footer a:hover { color: #fff; }
+  footer .brand { display: flex; align-items: center; gap: 9px; color: #fff; font: 600 18px/1 var(--font); margin-bottom: 14px; }
+  footer .brand img { width: 28px; height: 28px; border-radius: 8px; }
+
+  @media (max-width: 900px) {
+    nav .l { display: none; }
+    .hero { min-height: auto; flex-direction: column; align-items: stretch; padding: 56px 0 0; }
+    .hero > img.bg { position: relative; height: 360px; order: 2; object-position: 75% 40%; }
+    .hero::after { display: none; }
+    .float { position: relative; left: auto !important; right: auto !important; top: auto !important; bottom: auto !important; margin: -40px auto 0; order: 3; width: min(320px, 90%); }
+    .f2, .f3 { display: none; }
+    .uses { grid-template-columns: repeat(3, 1fr); }
+    .uses span:nth-child(3) { border-right: 0; } .uses span:nth-child(-n+3) { border-bottom: 1px solid var(--mist); }
+    .tabs { grid-template-columns: repeat(2, 1fr); }
+    .tab:nth-child(2) { border-right: 0; } .tab:nth-child(-n+2) { border-bottom: 1px solid var(--mist); }
+    .panel, .panel.on, .lagoon .wrap, .cols { grid-template-columns: 1fr; }
+    .collage { height: 380px; }
+    .glow { padding: 48px 24px; margin: 24px 16px 64px; }
+    footer .wrap { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div class="announce">모아 1.9가 나왔어요 · 새 아이콘과 아이폰 알림 <a href="#install">설치 방법</a></div>
+  <header id="hdr">
+    <nav class="wrap">
+      <a class="logo" href="#top"><img src="icon-192.png" alt="">모아</a>
+      <a class="l" href="#features">기능</a>
+      <a class="l" href="#install">설치 방법</a>
+      <a class="l" href="./">웹으로 열기</a>
+      <a class="btn-lilac dl-android" href="#">앱 받기</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <img class="bg" src="img/hero-a.jpg" alt="">
+      <div class="wrap">
+        <h1>오늘의 일정,<br>모아가 먼저 챙겨요</h1>
+        <p class="sub">개인 일정은 나만 보고, 필요한 일정은 체크 하나로 팀 공지로. 팀플·알바 일정과 LMS 마감까지 한곳에.</p>
+        <div class="row">
+          <a class="btn dl-android" href="#">안드로이드 앱 받기
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <a class="link" href="#iphone">아이폰은 웹앱으로 →</a>
+        </div>
+        <p class="meta">무료 · 버전 2.6 · 약 21MB</p>
+      </div>
+      <div class="float f1" aria-hidden="true"><div class="av">📢</div><div><b>새 팀 공지</b><span>[마케팅 팀플] 중간발표 자료 마감 · 금 23:59</span></div></div>
+      <div class="float f2" aria-hidden="true"><div class="av"><img src="moa.png" alt=""></div><div><b>민수 (자료조사)</b><span>자료 조사한 거 공유 폴더에 올렸어요!</span></div></div>
+      <div class="float f3" aria-hidden="true"><div class="av">⏰</div><div><b>내일 마감이에요</b><span>빅데이터개론 · LMS에서 가져옴</span></div></div>
+    </section>
+
+    <div class="wrap"><div class="uses"><span>팀플</span><span>알바</span><span>동아리</span><span>스터디</span><span>학생회</span><span>소규모 팀</span></div></div>
+
+    <section class="wrap suite" id="features">
+      <h2>모아로 할 수 있는 것</h2>
+      <p class="lead">일정, 공지, 채팅, LMS 마감. 팀 생활에 필요한 걸 한 앱에 모았어요.</p>
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="true"><span class="ic">🗓</span>내 일정</button>
+        <button class="tab" role="tab" aria-selected="false"><span class="ic">📢</span>팀 공지</button>
+        <button class="tab" role="tab" aria-selected="false"><span class="ic">🎓</span>LMS 연결</button>
+        <button class="tab" role="tab" aria-selected="false"><span class="ic">🔔</span>알림</button>
+      </div>
+      <div class="panel on">
+        <div class="stack">
+          <div class="card"><div class="ico">🗂</div><h3>여러 그룹을 한 화면에</h3><p>팀플, 알바, 동아리 일정을 모아 보고 반영할 그룹만 골라요.</p><a class="link" href="#install">설치하고 써 보기</a></div>
+          <div class="card"><div class="ico">🏷</div><h3>그룹마다 이름과 직책</h3><p>팀플에선 팀장, 알바에선 매니저처럼 "이름 (직책)"으로 보여요.</p></div>
+        </div>
+        <div class="card shot"><img src="img/app-list.jpg" alt="내 일정 화면" loading="lazy"></div>
+      </div>
+      <div class="panel">
+        <div class="stack">
+          <div class="card"><div class="ico">✅</div><h3>체크 하나로 팀 공지</h3><p>나만 보는 일정으로 쓰다가, 팀이 알아야 할 일정만 공유해요. 그룹 전체에 알림이 가요.</p></div>
+          <div class="card"><div class="ico">💬</div><h3>그룹 채팅과 파일</h3><p>그룹마다 채팅방이 있고 사진과 파일도 바로 공유해요.</p></div>
+        </div>
+        <div class="card shot"><img src="img/app-add.jpg" alt="일정 등록 화면" loading="lazy"></div>
+      </div>
+      <div class="panel">
+        <div class="stack">
+          <div class="card"><div class="ico">🎓</div><h3>과제도 영상도 알아서</h3><p>학교 LMS를 연결하면 과제와 강의 영상 마감을 과목별로 가져와요. 다 들은 영상은 자동 완료.</p></div>
+          <div class="card"><div class="ico">🔒</div><h3>내 기기에만 저장</h3><p>가져온 LMS 항목은 내 기기에만 있고 팀원에게 보이지 않아요.</p></div>
+        </div>
+        <div class="card shot"><img src="img/app-lms.jpg" alt="LMS 화면" loading="lazy"></div>
+      </div>
+      <div class="panel">
+        <div class="stack">
+          <div class="card"><div class="ico">⏰</div><h3>마감 하루 전·1시간 전</h3><p>놓치기 쉬운 마감을 미리 알려 줘요. 새 공지와 채팅도 바로 알려요.</p></div>
+          <div class="card"><div class="ico">📱</div><h3>아이폰도 알림</h3><p>홈 화면에 추가한 웹앱으로 아이폰에서도 알림을 받아요.</p></div>
+        </div>
+        <div class="card shot"><img src="img/app-calendar.jpg" alt="달력 화면" loading="lazy"></div>
+      </div>
+    </section>
+
+    <section class="lagoon">
+      <div class="wrap">
+        <div class="collage" aria-hidden="true">
+          <div class="r r1"></div><div class="r r2"></div><div class="r r3"></div>
+          <img src="img/app-list.jpg" alt="">
+          <span class="hand h1">발표 자료 금요일까지!</span>
+          <span class="hand h2">오늘도 수고했어 :)</span>
+        </div>
+        <div>
+          <h2>흩어진 일정을<br>한곳에</h2>
+          <p>단톡방 공지, 알바 스케줄, 과제 마감. 여기저기 찾아다니지 말고 모아에서 일주일을 한눈에 보세요.</p>
+          <a class="btn-white" href="#features">기능 다시 보기</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap install" id="install">
+      <h2>1분이면 설치 끝</h2>
+      <div class="cols">
+        <div class="card">
+          <h3>안드로이드 <small>앱</small></h3>
+          <ol>
+            <li><span><b>안드로이드 앱 받기</b>를 눌러 파일을 받아요.</span></li>
+            <li><span>다운로드 알림이나 "내 파일"에서 <b>moa.apk</b>를 열어요.</span></li>
+            <li><span>"출처를 알 수 없는 앱" 안내가 나오면 <b>이 출처 허용</b>을 켜고 설치해요.</span></li>
+            <li><span>Play 프로텍트 안내가 나오면 <b>무시하고 설치</b>를 눌러요.</span></li>
+          </ol>
+          <p class="hint">스토어 등록 전이라 나오는 안내예요. 테스트 앱으로 받은 모아가 있으면 먼저 지워 주세요.</p>
+        </div>
+        <div class="card" id="iphone">
+          <h3>아이폰 <small>웹앱</small></h3>
+          <ol>
+            <li><span>Safari로 <a class="link" href="./">team-reminder-95157.web.app</a>을 열어요.</span></li>
+            <li><span>아래 <b>공유</b> → <b>홈 화면에 추가</b>를 눌러요.</span></li>
+            <li><span>홈 화면의 모아로 열고 그룹 화면에서 <b>알림 켜기</b>를 눌러요.</span></li>
+          </ol>
+          <p class="hint">알림은 iOS 16.4 이상에서 받을 수 있어요.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="glow">
+      <h2>마감은 모아가 기억할게요.<br>당신은 할 일에만 집중하세요.</h2>
+      <a class="btn dl-android" href="#">안드로이드 앱 받기
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div><span class="brand"><img src="icon-192.png" alt="">모아</span>방문·다운로드 수를 세기 위해 무작위 번호 하나만 저장해요(이름·IP 저장 안 함). © 2026 모아</div>
+      <div><h4>모아</h4><a href="./">웹으로 열기</a><a href="#features">기능</a><a href="#install">설치 방법</a></div>
+      <div><h4>정책</h4><a href="privacy.html">개인정보처리방침</a><a href="privacy.html#delete">계정 삭제</a></div>
+    </div>
+  </footer>
+
+<script>
+  addEventListener("scroll", () => document.getElementById("hdr").classList.toggle("scrolled", scrollY > 8), { passive: true });
+  const tabs = [...document.querySelectorAll(".tab")], panels = [...document.querySelectorAll(".panel")];
+  tabs.forEach((t, i) => t.addEventListener("click", () => {
+    tabs.forEach((x, j) => x.setAttribute("aria-selected", String(i === j)));
+    panels.forEach((p, j) => p.classList.toggle("on", i === j));
+  }));
+  const FN = "https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site";
+  let visitor = "anon";
+  try { visitor = localStorage.getItem("moa-visitor") || ""; if (!visitor) { visitor = crypto.randomUUID(); localStorage.setItem("moa-visitor", visitor); } } catch { visitor = "anon"; }
+  if (location.hostname !== "localhost") fetch(FN, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "visit", visitor, page: "download-a", ref: document.referrer }), keepalive: true }).catch(() => {});
+  const dl = `${FN}?action=download&p=android&v=${encodeURIComponent(visitor)}`;
+  document.querySelectorAll(".dl-android").forEach((a) => { a.href = dl; });
+</script>
+</body>
+</html>

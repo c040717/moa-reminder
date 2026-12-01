@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">모아</string>
+    <string name="widget_empty">오늘 남은 할 일이 없어요</string>
+    <string name="widget_desc">오늘 할 일: 바로 체크하고 + 로 빠르게 적어요 (모아 Pro)</string>
+    <string name="widget_month_desc">이번 달 달력: 일정이 있는 날에 점과 제목 (모아 Pro)</string>
+    <string name="tile_memo">모아 메모</string>
+
+    <!-- 위젯·잠금화면 카드 색 (Figma 「모아 색」 Light). 다크는 values-night -->
+    <color name="widget_text">#191F28</color>
+    <color name="widget_sub">#4E5968</color>
+    <color name="widget_subtle">#5F6B7A</color>
+    <color name="widget_accent">#2563EB</color>
+    <color name="widget_accent_text">#1D4ED8</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_danger">#C0262F</color>
+    <color name="widget_soft">#EFF5FF</color>
+    <color name="widget_soft_line">#BFD3FB</color>
+    <color name="widget_dim">#9AA4B2</color>
+    <color name="glass_check_fill">#59FFFFFF</color>
+    <color name="glass_check_line">#8C5F6B7A</color>
+    <color name="glass_divider">#73FFFFFF</color>
+
+    <style name="MonthHead">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/widget_subtle</item>
+    </style>
+
+    <style name="Theme.Reminder" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- 빠른 메모 창: 뒤가 비치는 투명 창 -->
+    <style name="Theme.Reminder.Sheet" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Translucent</item>
+    </style>
+</resources>
