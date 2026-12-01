@@ -254,6 +254,9 @@ textarea.input { resize: none; min-height: 84px; }
 .msg .line { display: flex; align-items: flex-end; gap: 5px; max-width: 100%; }
 .msg.mine .line { flex-direction: row-reverse; }
 .msg .time { font-size: 12px; color: var(--sub); flex: none; }
+.msg-more { flex: none; border: 0; background: none; color: var(--sub); font-size: 16px; line-height: 1; padding: 2px 4px; cursor: pointer; opacity: .55; }
+.msg-more:hover, .msg-more:focus-visible { opacity: 1; }
+.bubble.gone, .mine .bubble.gone { background: none !important; color: var(--sub) !important; font-style: italic; font-size: 14px; border: 1px solid var(--line) !important; }
 .bubble { max-width: 260px; padding: 9px 13px; border-radius: 18px; font-size: 15px; line-height: 21px; word-break: break-word; white-space: pre-wrap; }
 .mine .bubble { background: linear-gradient(90deg, var(--accent-light), var(--accent)); color: #fff; }
 .file { display: flex; align-items: center; gap: 10px; max-width: 260px; padding: 10px 12px; border-radius: 18px; text-decoration: none; color: inherit; }

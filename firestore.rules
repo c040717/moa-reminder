@@ -92,6 +92,15 @@ service cloud.firestore {
           && (!('fileUrl' in request.resource.data)
               || (request.resource.data.fileUrl is string
                   && request.resource.data.fileUrl.matches('^https://hmsgclgjmbtwsuruqakt[.]supabase[.]co/storage/v1/object/public/team-files/.+')));
+        // 내 메시지만 수정·삭제. 삭제는 내용을 비우고 deleted 표시만 남긴다 (순서·알림 기록 유지).
+        // 보낸 사람·시간은 못 바꾸고, 첨부는 지우기만 된다. 삭제된 메시지는 다시 못 고친다
+        allow update: if isMember(teamId) && resource.data.uid == request.auth.uid
+          && !resource.data.get('deleted', false)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['text', 'editedAt', 'deleted', 'fileUrl', 'fileName', 'fileSize', 'fileMime'])
+          && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+          && request.resource.data.get('deleted', false) in [true, false]
+          && (!('fileUrl' in request.resource.data) || request.resource.data.fileUrl == resource.data.get('fileUrl', ''));
       }
     }
   }

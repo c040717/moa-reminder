@@ -1310,14 +1310,16 @@ function Chat() {
     const mem = S.members[S.chatTeamId]?.[m.uid];
     const who = memberHtml(mem?.name || m.name, mem ? mem.title : (m.title || ""));
     let body;
-    if (m.fileUrl && safeFile(m.fileUrl)) {
+    if (m.deleted) body = `<div class="bubble gone">삭제된 메시지예요</div>`;
+    else if (m.fileUrl && safeFile(m.fileUrl)) {
       body = (m.fileMime || "").startsWith("image/")
         ? `<a href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><img class="photo" src="${esc(safeFile(m.fileUrl))}" alt="${esc(m.fileName)}" loading="lazy"></a>`
         : `<a class="file ${mine ? "" : "lite"}" href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><span class="ic">${icon("assignment")}</span><span><b>${esc(m.fileName)}</b><small>${sizeLabel(m.fileSize || 0)}</small></span></a>`;
     } else body = `<div class="bubble ${mine ? "" : "lite"}">${esc(m.text)}</div>`;
     return `${newDay ? `<div class="daydiv"><span class="lite">${fmtDay(d)}</span></div>` : ""}
       <div class="msg ${mine ? "mine" : ""}">${showName && !mine ? `<div class="who">${who}</div>` : ""}
-        <div class="line">${body}<span class="time">${fmtTime(m.sentAt)}</span></div></div>`;
+        <div class="line">${body}<span class="time">${m.editedAt && !m.deleted ? "수정됨 " : ""}${fmtTime(m.sentAt)}</span>${mine && !m.deleted
+          ? `<button class="msg-more" data-act="msg-menu" data-id="${esc(m.id)}" aria-label="메시지 수정·삭제">⋯</button>` : ""}</div></div>`;
   }).join("");
   const chips = S.teams.length > 1 ? `<div class="chips" style="padding:0 16px 6px">${S.teams.map((g) =>
     `<button class="chip ${g.id === S.chatTeamId ? "on" : "lite"}" data-act="chat-team" data-v="${esc(g.id)}">${esc(g.name)}</button>`).join("")}</div>` : "";
@@ -1391,6 +1393,18 @@ function Dialog() {
       <p class="field-label" style="margin-top:14px">아이콘</p>
       <div class="icons">${PICKABLE.map((k) => `<button class="${k === c.icon ? "on" : ""}" data-act="cat-icon" data-v="${k}" aria-label="${k}">${icon(k)}</button>`).join("")}</div>
       <div class="actions"><button data-act="close-dialog">취소</button><button data-act="cat-create" ${c.label.trim() ? "" : "disabled"}>만들기</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "msg") {
+    const m = S.messages.find((x) => x.id === S.msgId);
+    if (!m) return "";
+    const isText = !m.fileUrl;
+    return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
+      <h3>${isText ? "메시지 수정" : "파일 메시지"}</h3>
+      ${isText ? `<textarea class="input" id="msg-edit" rows="3" maxlength="2000">${esc(m.text)}</textarea>`
+        : `<p style="font-size:14px;color:var(--sub);margin:0 0 12px">${esc(m.fileName || "파일")}</p>`}
+      <p style="font-size:13px;color:var(--sub);line-height:18px;margin:10px 0 0">삭제하면 모든 멤버에게 '삭제된 메시지'로 보여요. 되돌릴 수 없어요.</p>
+      <div class="actions"><button style="color:var(--danger)" data-act="msg-delete">삭제</button><button data-act="close-dialog">취소</button>${isText ? `<button data-act="msg-save">저장</button>` : ""}</div>
     </div></div>`;
   }
   if (S.dialog === "member") {
@@ -1574,6 +1588,21 @@ $app.addEventListener("click", async (ev) => {
     case "link-google": run(async () => { await linkGoogle(); if (S.profile.googleLinked) toast("구글을 연결했어요"); }); break;
     case "rename-save": try { await rename(val("r-name")); S.renaming = false; if (S.dialog === "gs-info") S.dialog = null; toast("이름을 바꿨어요"); render(); } catch (e) { toast(message(e)); } break;
     case "close-dialog": S.dialog = null; render(); break;
+    case "msg-menu": S.msgId = el.dataset.id; S.dialog = "msg"; render(); break;
+    case "msg-save": {
+      const t = val("msg-edit").trim(), m = S.messages.find((x) => x.id === S.msgId);
+      if (!t) { toast("내용을 입력해 주세요."); break; }
+      S.dialog = null; render();
+      if (m && t !== m.text) updateDoc(doc(db, "teams", S.chatTeamId, "messages", m.id), { text: t, editedAt: Date.now() }).catch((e) => toast(message(e)));
+      break;
+    }
+    case "msg-delete": {
+      const id = S.msgId; S.dialog = null; render();
+      const gone = deleteField();
+      updateDoc(doc(db, "teams", S.chatTeamId, "messages", id), { text: "", deleted: true, fileUrl: gone, fileName: gone, fileSize: gone, fileMime: gone })
+        .then(() => toast("메시지를 삭제했어요")).catch((e) => toast(message(e)));
+      break;
+    }
     case "open": S.editingId = id; S.draft = null; render(); break;
     case "complete": setDone(task, true); toast("완료했어요 · 보관함에서 볼 수 있어요"); break;
     case "undone": setDone(task, false); toast("남은 일정으로 되돌렸어요"); break;

@@ -22,6 +22,7 @@ await env.withSecurityRulesDisabled(async (c) => {
   await setDoc(doc(db, "teams/T/tasks/shared1"), { title: "공지", createdBy: "A", shared: true, doneBy: {} });
   await setDoc(doc(db, "teams/T/tasks/privA"), { title: "A개인", createdBy: "A", shared: false });
   await setDoc(doc(db, "teams/T/messages/m1"), { uid: "A", text: "안녕", sentAt: 1 });
+  await setDoc(doc(db, "teams/T/messages/m2"), { uid: "A", text: "리더 메시지", sentAt: 2 });
 });
 const A = env.authenticatedContext("A").firestore();
 const B = env.authenticatedContext("B").firestore();
@@ -44,6 +45,13 @@ await t("A가 새 그룹 만들기 (팀 → 멤버 → 코드)", (async () => {
   await assertSucceeds(setDoc(doc(A, "teams/N1"), { name: "새", code: "NEW234", ownerUid: "A" }));
   await assertSucceeds(setDoc(doc(A, "teams/N1/members/A"), { name: "리더", title: "", shown: true }));
   await assertSucceeds(setDoc(doc(A, "codes/NEW234"), { teamId: "N1" }));
+})());
+await t("A가 내 메시지 수정", assertSucceeds(updateDoc(doc(A, "teams/T/messages/m1"), { text: "안녕하세요", editedAt: 9 })));
+await t("A가 내 메시지 삭제(내용 비우기)", assertSucceeds(updateDoc(doc(A, "teams/T/messages/m1"), { text: "", deleted: true })));
+await t("B가 내 첨부 메시지 삭제", (async () => {
+  const r = await addDoc(collection(B, "teams/T/messages"), { uid: "B", text: "", sentAt: 6, fileUrl: "https://hmsgclgjmbtwsuruqakt.supabase.co/storage/v1/object/public/team-files/T/y.png", fileName: "y.png" });
+  const { deleteField } = await import("firebase/firestore");
+  await assertSucceeds(updateDoc(r, { text: "", deleted: true, fileUrl: deleteField(), fileName: deleteField() }));
 })());
 await t("A(리더)가 공지 고치기", assertSucceeds(updateDoc(doc(A, "teams/T/tasks/shared1"), { title: "공지2" })));
 
@@ -72,6 +80,16 @@ await t("B가 남의 그룹 코드 문서 만들기", assertFails(setDoc(doc(B, 
 await t("B가 그룹 리더 바꾸기", assertFails(updateDoc(doc(B, "teams/T"), { ownerUid: "B" })));
 await t("B가 내 정보에 리더 역할 넣기", assertFails(setDoc(doc(B, "users/B"), { role: "owner", teamId: "T" }, { merge: true })));
 await t("B가 요금제 Pro로 바꾸기", assertFails(setDoc(doc(B, "plans/B"), { tier: "pro" })));
+await t("B가 남의 메시지 수정", assertFails(updateDoc(doc(B, "teams/T/messages/m2"), { text: "해킹" })));
+await t("B가 남의 메시지 삭제", assertFails(updateDoc(doc(B, "teams/T/messages/m2"), { text: "", deleted: true })));
+await t("삭제된 메시지 되살리기", assertFails(updateDoc(doc(A, "teams/T/messages/m1"), { text: "되살리기", deleted: false })));
+await t("B가 내 메시지 보낸 사람 바꾸기", (async () => {
+  const r = await addDoc(collection(B, "teams/T/messages"), { uid: "B", text: "원래", sentAt: 7 });
+  await assertFails(updateDoc(r, { uid: "A" }));
+  await assertFails(updateDoc(r, { sentAt: 99999 }));
+  await assertFails(updateDoc(r, { fileUrl: "javascript:alert(1)" }));
+})());
+await t("메시지 완전 삭제(문서 지우기)는 막힘", assertFails(deleteDoc(doc(A, "teams/T/messages/m1"))));
 await t("로그인 안 한 사람이 코드 읽기", assertFails(getDoc(doc(anon, "codes/ABC234"))));
 await t("나간 X가 다시 채팅 읽기", assertFails(getDocs(collection(X, "teams/T/messages"))));
 

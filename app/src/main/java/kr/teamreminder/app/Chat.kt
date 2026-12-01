@@ -53,6 +53,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 import com.google.firebase.firestore.ListenerRegistration
@@ -81,12 +91,17 @@ data class ChatMessage(
     val file: SharedFile? = null,
     /** 보낼 때의 직책 (멤버 정보를 아직 못 받았을 때 대신 쓴다). */
     val title: String = "",
+    /** 보낸 뒤 고쳤으면 true ("수정됨" 표시). */
+    val edited: Boolean = false,
+    /** 보낸 사람이 지웠으면 true. 내용은 비어 있고 "삭제된 메시지"로만 보인다. */
+    val deleted: Boolean = false,
 ) {
     /** 알림에 쓰는 "이름 (직책)". */
     val who: String get() = if (title.isBlank()) name else "$name ($title)"
 
     /** 알림·미리보기에 쓸 한 줄 요약. */
     val preview: String get() = when {
+        deleted -> "삭제된 메시지"
         file == null -> text
         file.isImage -> "사진"
         else -> "파일: ${file.name}"
@@ -123,7 +138,23 @@ object TeamChat {
         return ChatMessage(
             d.id, d.getString("uid").orEmpty(), d.getString("name").orEmpty(), d.getString("text").orEmpty(), sentAt, file,
             d.getString("title").orEmpty(),
+            edited = d.getLong("editedAt") != null,
+            deleted = d.getBoolean("deleted") == true,
         )
+    }
+
+    /** 내 메시지 고치기 (글 메시지만). */
+    fun edit(teamId: String, id: String, text: String, onError: (Exception) -> Unit) {
+        col(teamId).document(id).update(mapOf("text" to text.trim(), "editedAt" to System.currentTimeMillis()))
+            .addOnFailureListener(onError)
+    }
+
+    /** 내 메시지 지우기: 문서는 남기고 내용·첨부만 비운다 (대화 순서 유지, "삭제된 메시지"로 보임). */
+    fun remove(teamId: String, id: String, onError: (Exception) -> Unit) {
+        val gone = FieldValue.delete()
+        col(teamId).document(id).update(
+            mapOf("text" to "", "deleted" to true, "fileUrl" to gone, "fileName" to gone, "fileSize" to gone, "fileMime" to gone)
+        ).addOnFailureListener(onError)
     }
 
     /** from: 이 그룹에서의 내 이름·직책. 메시지에도 같이 남겨 알림에서 쓴다. */
@@ -172,6 +203,9 @@ fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError
     var loaded by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var uploading by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ChatMessage?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<ChatMessage?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -224,8 +258,45 @@ fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError
                 val prev = messages.getOrNull(i - 1)
                 val newDay = prev == null || Fmt.day(prev.sentAt) != Fmt.day(m.sentAt)
                 if (newDay) DayDivider(Fmt.dayLabel(Fmt.day(m.sentAt)))
-                Bubble(m, members[m.uid], mine = m.uid == me.uid, showName = newDay || prev?.uid != m.uid)
+                Bubble(
+                    m, members[m.uid], mine = m.uid == me.uid, showName = newDay || prev?.uid != m.uid,
+                    onEdit = { editing = m; editText = m.text }, onDelete = { deleting = m },
+                )
             }
+        }
+        editing?.let { m ->
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                containerColor = Ui.Card,
+                title = { Text("메시지 수정", fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    OutlinedTextField(
+                        value = editText, onValueChange = { editText = it.take(2000) }, maxLines = 6,
+                        shape = RoundedCornerShape(Ui.RControl), colors = glassFieldColors(), modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = { TeamChat.edit(teamId, m.id, editText, onError); editing = null },
+                        enabled = editText.isNotBlank() && editText.trim() != m.text,
+                    ) { Text("저장", color = Ui.Accent, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = { TextButton(onClick = { editing = null }) { Text("취소", color = Ui.Sub) } },
+            )
+        }
+        deleting?.let { m ->
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                containerColor = Ui.Card,
+                title = { Text("메시지를 삭제할까요?", fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                text = { Text("모든 멤버에게 '삭제된 메시지'로 보여요. 되돌릴 수 없어요.", fontSize = 14.sp, color = Ui.Sub, lineHeight = 20.sp) },
+                confirmButton = {
+                    TextButton(onClick = { TeamChat.remove(teamId, m.id, onError); deleting = null }) {
+                        Text("삭제", color = Ui.Danger, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { deleting = null }) { Text("취소", color = Ui.Sub) } },
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
@@ -284,8 +355,15 @@ private fun DayDivider(label: String) {
  * 말풍선. 내 메시지는 오른쪽 보라색, 다른 사람은 왼쪽 흰색에 "이름 (직책)"을 붙인다.
  * 이름·직책은 지금 멤버 정보를 우선 쓰므로, 나중에 바꿔도 예전 메시지까지 새 이름으로 보인다.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boolean) {
+private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var menu by remember { mutableStateOf(false) }
+    // 길게 누르면 메뉴: 글은 복사, 내 메시지는 수정(글만)·삭제. 삭제된 메시지는 메뉴 없음
+    val canMenu = !m.deleted && (mine || m.file == null)
+    val press = Modifier.combinedClickable(enabled = canMenu, onLongClick = { menu = true }, onClick = {})
     Column(
         Modifier.fillMaxWidth().padding(top = if (showName) 6.dp else 0.dp),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
@@ -300,32 +378,53 @@ private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boo
         }
         Row(verticalAlignment = Alignment.Bottom) {
             val time = @Composable {
-                Text(Fmt.time(m.sentAt), fontSize = 12.sp, color = Ui.Sub, modifier = Modifier.padding(horizontal = 4.dp))
+                Text(
+                    (if (m.edited && !m.deleted) "수정됨 " else "") + Fmt.time(m.sentAt),
+                    fontSize = 12.sp, color = Ui.Sub, modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
             if (mine) time()
             val shape = RoundedCornerShape(Ui.RCard)
             val f = m.file
-            if (f != null) FileBubble(f, mine)
-            else Text(
-                m.text,
-                fontSize = 15.sp, lineHeight = 22.sp,
-                color = if (mine) Ui.OnAccent else Ui.Ink,
-                modifier = Modifier
-                    .widthIn(max = 260.dp)
-                    .then(
-                        if (mine) Modifier.clip(shape).background(Ui.AccentBrush)
-                        else Modifier.clip(shape).background(Ui.Bubble)
+            Box {
+                when {
+                    m.deleted -> Text(
+                        "삭제된 메시지예요", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = Ui.Sub,
+                        modifier = Modifier.clip(shape).border(1.dp, Ui.Line, shape).padding(horizontal = 12.dp, vertical = 9.dp),
                     )
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-            )
+                    f != null -> FileBubble(f, mine, onLongClick = if (canMenu) ({ menu = true }) else null)
+                    else -> Text(
+                        m.text,
+                        fontSize = 15.sp, lineHeight = 22.sp,
+                        color = if (mine) Ui.OnAccent else Ui.Ink,
+                        modifier = Modifier
+                            .widthIn(max = 260.dp)
+                            .then(
+                                if (mine) Modifier.clip(shape).background(Ui.AccentBrush)
+                                else Modifier.clip(shape).background(Ui.Bubble)
+                            )
+                            .then(press)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ui.Card) {
+                    if (f == null) DropdownMenuItem(text = { Text("복사") }, onClick = {
+                        clipboard.setText(AnnotatedString(m.text)); menu = false
+                        Toast.makeText(context, "복사했어요.", Toast.LENGTH_SHORT).show()
+                    })
+                    if (mine && f == null) DropdownMenuItem(text = { Text("수정") }, onClick = { menu = false; onEdit() })
+                    if (mine) DropdownMenuItem(text = { Text("삭제", color = Ui.Danger) }, onClick = { menu = false; onDelete() })
+                }
+            }
             if (!mine) time()
         }
     }
 }
 
 /** 첨부파일 말풍선: 사진은 미리보기, 그 외는 파일 카드. 누르면 브라우저·뷰어로 연다. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileBubble(f: SharedFile, mine: Boolean) {
+private fun FileBubble(f: SharedFile, mine: Boolean, onLongClick: (() -> Unit)? = null) {
     val context = LocalContext.current
     val open = {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(f.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -335,13 +434,13 @@ private fun FileBubble(f: SharedFile, mine: Boolean) {
     if (f.isImage) {
         AsyncImage(
             model = f.url, contentDescription = f.name, contentScale = ContentScale.Crop,
-            modifier = Modifier.size(width = 220.dp, height = 160.dp).clip(shape).background(Ui.Surface2).border(1.dp, Ui.Line, shape).clickable { open() },
+            modifier = Modifier.size(width = 220.dp, height = 160.dp).clip(shape).background(Ui.Surface2).border(1.dp, Ui.Line, shape).combinedClickable(onLongClick = onLongClick) { open() },
         )
     } else {
         Row(
             Modifier.widthIn(max = 260.dp)
                 .then(if (mine) Modifier.clip(shape).background(Ui.AccentBrush) else Modifier.clip(shape).background(Ui.Bubble))
-                .clickable { open() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                .combinedClickable(onLongClick = onLongClick) { open() }.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
