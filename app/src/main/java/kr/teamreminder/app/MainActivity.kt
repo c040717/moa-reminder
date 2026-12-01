@@ -499,7 +499,6 @@ class MainActivity : ComponentActivity() {
             val memberRegs = if (uid != null) teams.map { t ->
                 Members.listen(t.id, { map ->
                     membersByTeam[t.id] = map
-                    if (uid !in map) profile?.name?.takeIf { it.isNotBlank() }?.let { Members.ensure(t.id, uid, it) }
                 }, ::listenFailed)
             } else emptyList()
             membersByTeam.keys.retainAll(teams.map { it.id }.toSet())

@@ -398,7 +398,6 @@ function listenMembers() {
       s.docs.forEach((d) => { const x = d.data(); map[d.id] = { name: x.name || "", title: x.title || "" }; });
       S.members[t.id] = map;
       // 내 정보가 아직 없는 그룹이면 기본 이름으로 만들어 둔다
-      if (!map[S.user.uid] && S.profile?.name) setDoc(doc(db, "teams", t.id, "members", S.user.uid), { name: S.profile.name.trim().slice(0, 20) }, { merge: true }).catch(() => {});
       if ((S.tab === "chat" && !S.overlay) || S.overlay === "groups") render();
     }, listenFailed));
   }
@@ -719,7 +718,8 @@ async function setShown(ids) {
   listenTasks();
   await updateDoc(doc(db, "users", S.user.uid), { shownTeamIds: ids }).catch((e) => toast(message(e)));
   // 웹 알림(마감·공지)도 반영하는 그룹에만 오도록 멤버 문서에 표시
-  for (const t of S.teams) setDoc(doc(db, "teams", t.id, "members", S.user.uid), { shown: ids.includes(t.id) }, { merge: true }).catch(() => {});
+  // 멤버 문서가 있을 때만 고친다 (새로 만들지 않음: 나간 그룹이 되살아나지 않게)
+  for (const t of S.teams) updateDoc(doc(db, "teams", t.id, "members", S.user.uid), { shown: ids.includes(t.id) }).catch(() => {});
 }
 async function leaveTeam(t) {
   const rest = S.teams.filter((x) => x.id !== t.id);

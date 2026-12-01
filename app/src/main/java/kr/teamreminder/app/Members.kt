@@ -70,10 +70,6 @@ object Members {
         col(teamId).document(uid).set(mapOf("name" to n, "title" to t), SetOptions.merge()).await()
     }
 
-    /** 처음 들어간 그룹(또는 예전에 들어간 그룹)에 내 정보가 없으면 기본 이름으로 만들어 둔다. */
-    fun ensure(teamId: String, uid: String, name: String) {
-        col(teamId).document(uid).set(mapOf("name" to name.trim().take(MAX_NAME)), SetOptions.merge())
-    }
 }
 
 /**

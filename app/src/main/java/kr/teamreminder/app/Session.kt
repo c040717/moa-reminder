@@ -280,7 +280,8 @@ object Session {
         val uid = auth.currentUser?.uid ?: throw UserError("다시 로그인해 주세요.")
         userDoc(uid).update("shownTeamIds", ids).await()
         for (t in all) runCatching {
-            db.collection("teams").document(t).collection("members").document(uid).set(mapOf("shown" to (t in ids)), SetOptions.merge())
+            // 멤버 문서가 있을 때만 고친다 (나간 그룹이 되살아나지 않게)
+            db.collection("teams").document(t).collection("members").document(uid).update("shown", t in ids)
         }
     }
 

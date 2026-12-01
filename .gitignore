@@ -23,3 +23,6 @@ app/google-services.json
 스토어/
 테스트/
 .claude/
+# 시험 도구
+node_modules/
+tests/rules/firestore.rules
