@@ -80,51 +80,35 @@ async function verify(req: Request): Promise<{ uid: string; idToken: string }> {
 }
 
 // ───── Firestore (사용자 본인 토큰으로 읽기) ─────
+// 그룹 소속은 teams/{id}/members/{uid} 문서로 확인한다 (접근 규칙과 같은 기준).
+// 회원 정보(users)는 본인만 읽을 수 있어서, 그룹원 목록도 members 하위 문서에서 읽는다.
 
-type UserDoc = { uid: string; teamIds: string[]; shownTeamIds: string[] | null };
+type Member = { uid: string; shown: boolean };
 
-const strArr = (f: any): string[] => (f?.arrayValue?.values ?? []).map((v: any) => v.stringValue).filter(Boolean);
+const okId = (s: unknown) => typeof s === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(s);
 
-function toUser(doc: any): UserDoc {
-  const f = doc.fields ?? {};
-  const current = f.teamId?.stringValue;
-  const ids = [...new Set([...strArr(f.teamIds), ...(current ? [current] : [])])];
-  return { uid: String(doc.name).split("/").pop()!, teamIds: ids, shownTeamIds: f.shownTeamIds ? strArr(f.shownTeamIds) : null };
+/** 이 그룹의 멤버 전체 (요청한 사람이 멤버여야 읽힌다). shown=false면 그 그룹을 내 리마인더에서 뺀 사람. */
+async function members(teamId: string, idToken: string): Promise<Member[]> {
+  const out: Member[] = [];
+  let pageToken = "";
+  for (let i = 0; i < 10; i++) {
+    const r = await fetch(`${FS}/teams/${teamId}/members?pageSize=300${pageToken ? `&pageToken=${pageToken}` : ""}`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (!r.ok) break;
+    const j = await r.json();
+    for (const d of j.documents ?? []) out.push({ uid: String(d.name).split("/").pop()!, shown: d.fields?.shown?.booleanValue !== false });
+    pageToken = j.nextPageToken ?? "";
+    if (!pageToken) break;
+  }
+  return out;
 }
-
-async function getUser(uid: string, idToken: string): Promise<UserDoc> {
-  const r = await fetch(`${FS}/users/${uid}`, { headers: { Authorization: `Bearer ${idToken}` } });
-  if (!r.ok) throw new HttpError(403, "내 정보를 읽지 못했어요.");
-  return toUser(await r.json());
-}
-
-async function members(teamId: string, idToken: string): Promise<UserDoc[]> {
-  const q = (field: string, op: string) => fetch(`${FS}:runQuery`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${idToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      structuredQuery: {
-        from: [{ collectionId: "users" }],
-        where: { fieldFilter: { field: { fieldPath: field }, op, value: { stringValue: teamId } } },
-        limit: 500,
-      },
-    }),
-  }).then((r) => r.ok ? r.json() : []);
-  const [a, b] = await Promise.all([q("teamIds", "ARRAY_CONTAINS"), q("teamId", "EQUAL")]);
-  const map = new Map<string, UserDoc>();
-  for (const row of [...a, ...b]) if (row.document) { const u = toUser(row.document); map.set(u.uid, u); }
-  return [...map.values()];
-}
-
-/** 이 그룹 일정을 내 리마인더에 반영하는 사람 (반영 설정이 없으면 반영으로 본다). */
-const showsTeam = (u: UserDoc, teamId: string) => u.teamIds.includes(teamId) && (u.shownTeamIds == null || u.shownTeamIds.includes(teamId));
 
 async function requireMember(uid: string, idToken: string, teamId: string) {
-  if (typeof teamId !== "string" || !teamId) throw new HttpError(400, "그룹이 없어요.");
-  const me = await getUser(uid, idToken);
-  if (!me.teamIds.includes(teamId)) throw new HttpError(403, "이 그룹에 속해 있지 않아요.");
+  if (!okId(teamId)) throw new HttpError(400, "그룹이 없어요.");
+  const r = await fetch(`${FS}/teams/${teamId}/members/${uid}`, { headers: { Authorization: `Bearer ${idToken}` } });
+  if (!r.ok) throw new HttpError(403, "이 그룹에 속해 있지 않아요.");
 }
-
 // ───── 웹 푸시 ─────
 
 async function vapid(): Promise<{ publicKey: string; privateKey: string }> {
@@ -199,7 +183,7 @@ async function handle(req: Request, body: any): Promise<unknown> {
       await requireMember(uid, idToken, body.teamId);
       const kind = body.kind === "chat" ? "chat" : "notice";
       const all = await members(body.teamId, idToken);
-      const to = all.filter((u) => u.uid !== uid && (kind === "chat" ? u.teamIds.includes(body.teamId) : showsTeam(u, body.teamId))).map((u) => u.uid);
+      const to = all.filter((u) => u.uid !== uid && (kind === "chat" || u.shown)).map((u) => u.uid);
       const sent = await sendTo(to, {
         title: clip(body.title, 80), body: clip(body.body, 200),
         tab: kind === "chat" ? "chat" : "list", tag: `${kind}-${body.teamId}`,
@@ -212,7 +196,7 @@ async function handle(req: Request, body: any): Promise<unknown> {
       if (!taskId || !Number.isFinite(dueAt)) throw new HttpError(400, "일정 정보가 없어요.");
       await db.from("moa_reminders").delete().eq("team_id", body.teamId).eq("task_id", taskId).eq("sent", false);
       const recipients = body.shared
-        ? (await members(body.teamId, idToken)).filter((u) => showsTeam(u, body.teamId)).map((u) => u.uid)
+        ? (await members(body.teamId, idToken)).filter((u) => u.shown).map((u) => u.uid)
         : [uid];
       if (!recipients.includes(uid) && !body.shared) recipients.push(uid);
       const title = clip(body.title, 80);

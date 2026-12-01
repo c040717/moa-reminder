@@ -125,6 +125,10 @@ function purgeIn(at, now) {
 }
 const sizeLabel = (b) => b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : b >= 1024 ? `${Math.floor(b / 1024)}KB` : `${b}B`;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** 채팅 첨부 주소: 우리 Supabase 저장소 주소만 (다른 주소·javascript: 등은 막는다) */
+const safeFile = (u) => (typeof u === "string" && u.startsWith(`${supabase.url}/storage/v1/object/public/${supabase.bucket}/`) ? u : "");
+/** 외부 링크: http(s)만 */
+const safeHttp = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : "");
 
 // ───────────── 알림 문구 ─────────────
 let toastTimer;
@@ -477,8 +481,10 @@ async function loadProfile() {
 /** 내 정보와 그룹 목록을 다시 읽는다. */
 async function loadGroups() {
   await loadProfile();
-  const docs = await Promise.all(S.profile.teamIds.map((id) => getDoc(doc(db, "teams", id))));
-  S.teams = docs.filter((d) => d.exists()).map((d) => ({ id: d.id, ...d.data() }));
+  // 소속이 아닌(나간·없어진) 그룹은 읽기가 막히므로 빼고 본다
+  const docs = await Promise.all(S.profile.teamIds.map((id) => getDoc(doc(db, "teams", id)).catch(() => null)));
+  S.teams = docs.filter((d) => d && d.exists()).map((d) => ({ id: d.id, ...d.data() }));
+  S.teams.forEach((t) => ensureCode(t).catch(() => {}));
   S.team = S.teams.find((t) => t.id === S.profile.teamId) || S.teams[0] || null;
 }
 async function ensureUserDoc(user) {
@@ -635,24 +641,52 @@ async function saveMemberOnEntry(tid, title) {
   catch (e) { console.warn("멤버 정보 저장 실패", e); }
 }
 function checkTitle(title) { if ((title || "").trim().length > 12) throw userError("직책은 12자 이내로 정해 주세요."); }
+/*
+ * 그룹 소속은 teams/{id}/members/{uid} 문서로 확인한다 (접근 규칙). 내 정보의 teamIds는 화면용 목록일 뿐.
+ * 초대 코드는 codes/{코드} = { teamId } 로 따로 둔다. 코드를 아는 사람만 하나씩 읽을 수 있다.
+ * 들어갈 때는 멤버 문서에 joinCode를 함께 적고, 규칙이 그 그룹의 코드와 맞는지 확인한다.
+ */
+const newCode = () => Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+const myName = () => (S.profile?.name || "회원").trim().slice(0, 20) || "회원";
+/** 내가 리더인 그룹의 초대 코드 문서가 없으면 만든다 (예전 그룹·코드가 겹친 경우). */
+async function ensureCode(t) {
+  if (t.ownerUid !== S.user.uid || !t.code) return;
+  const ref = doc(db, "codes", t.code);
+  let taken = false;
+  try { const s = await getDoc(ref); if (s.exists()) { if (s.data().teamId === t.id) return; taken = true; } } catch { /* 다시 만들기로 */ }
+  try { if (taken) throw new Error("taken"); await setDoc(ref, { teamId: t.id }); }
+  catch {
+    // 코드가 이미 다른 그룹에서 쓰이면 새 코드로 바꾼다
+    for (let i = 0; i < 3; i++) {
+      const c = newCode();
+      try { await updateDoc(doc(db, "teams", t.id), { code: c }); await setDoc(doc(db, "codes", c), { teamId: t.id }); t.code = c; return; } catch { /* 다시 */ }
+    }
+  }
+}
 async function createTeam(name, title = "") {
   if (!name.trim()) throw userError("그룹 이름을 입력해 주세요.");
   checkTitle(title);
-  const code = Array.from({ length: 6 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
   const ref = doc(collection(db, "teams"));
-  await setDoc(ref, { name: name.trim(), code, ownerUid: S.user.uid, createdAt: serverTimestamp() });
+  const t = { id: ref.id, code: newCode(), ownerUid: S.user.uid };
+  await setDoc(ref, { name: name.trim(), code: t.code, ownerUid: S.user.uid, createdAt: serverTimestamp() });
+  // 리더는 코드 없이 멤버가 된다
+  await setDoc(doc(db, "teams", ref.id, "members", S.user.uid), { name: myName(), title: (title || "").trim(), shown: true });
+  await ensureCode(t);
   await setDoc(doc(db, "users", S.user.uid), { teamId: ref.id, role: "owner", teamIds: arrayUnion(ref.id), shownTeamIds: arrayUnion(ref.id) }, { merge: true });
-  await saveMemberOnEntry(ref.id, title);
 }
 async function joinTeam(code, title = "") {
   checkTitle(title);
-  const s = await getDocs(query(collection(db, "teams"), where("code", "==", code.trim().toUpperCase()), limit(1)));
-  if (s.empty) throw userError("초대 코드에 맞는 그룹이 없어요. 코드를 다시 확인해 주세요.");
-  const t = s.docs[0];
-  if ((S.profile?.teamIds || []).includes(t.id)) throw userError("이미 들어가 있는 그룹이에요.");
-  const owner = t.data().ownerUid === S.user.uid;
-  await setDoc(doc(db, "users", S.user.uid), { teamId: t.id, role: owner ? "owner" : "member", teamIds: arrayUnion(t.id), shownTeamIds: arrayUnion(t.id) }, { merge: true });
-  await saveMemberOnEntry(t.id, title);
+  const c = code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(c)) throw userError("초대 코드 6자리를 입력해 주세요.");
+  const s = await getDoc(doc(db, "codes", c));
+  if (!s.exists()) throw userError("초대 코드에 맞는 그룹이 없어요. 코드를 다시 확인해 주세요.");
+  const tid = s.data().teamId;
+  if ((S.profile?.teamIds || []).includes(tid)) throw userError("이미 들어가 있는 그룹이에요.");
+  // 멤버 문서를 만들 때 규칙이 코드를 확인한다 (코드가 틀리면 여기서 막힌다)
+  await setDoc(doc(db, "teams", tid, "members", S.user.uid), { name: myName(), title: (title || "").trim(), joinCode: c, shown: true }, { merge: true });
+  const t = await getDoc(doc(db, "teams", tid));
+  const owner = t.exists() && t.data().ownerUid === S.user.uid;
+  await setDoc(doc(db, "users", S.user.uid), { teamId: tid, role: owner ? "owner" : "member", teamIds: arrayUnion(tid), shownTeamIds: arrayUnion(tid) }, { merge: true });
 }
 /**
  * 회원 탈퇴: 내가 올린 일정(개인·공지), 그룹별 이름·직책, 내 정보, 로그인 계정을 지운다.
@@ -684,10 +718,14 @@ async function setShown(ids) {
   S.profile.shownTeamIds = ids;
   listenTasks();
   await updateDoc(doc(db, "users", S.user.uid), { shownTeamIds: ids }).catch((e) => toast(message(e)));
+  // 웹 알림(마감·공지)도 반영하는 그룹에만 오도록 멤버 문서에 표시
+  for (const t of S.teams) setDoc(doc(db, "teams", t.id, "members", S.user.uid), { shown: ids.includes(t.id) }, { merge: true }).catch(() => {});
 }
 async function leaveTeam(t) {
   const rest = S.teams.filter((x) => x.id !== t.id);
   const next = rest[0];
+  // 멤버 문서를 지워야 그 그룹 일정·채팅을 더 이상 볼 수 없다
+  await deleteDoc(doc(db, "teams", t.id, "members", S.user.uid)).catch(() => {});
   await updateDoc(doc(db, "users", S.user.uid), {
     teamIds: arrayRemove(t.id), shownTeamIds: arrayRemove(t.id),
     teamId: next ? next.id : null, role: next && next.ownerUid === S.user.uid ? "owner" : "member",
@@ -861,12 +899,12 @@ function TaskRow(t, inner = false) {
   // 여러 그룹을 함께 볼 때는 어느 그룹 일정인지 앞에 붙인다
   // LMS 항목은 과목명을 맨 앞에 (예: 빅데이터개론(영강) · 강의 시청)
   const sub = (t.fromLms ? [t.course, t.cat.label] : [shownIds().length > 1 ? teamName(t.teamId) : "", t.cat.label, t.place]).filter(Boolean).join(" · ");
-  return `<div class="task ${inner ? "inner" : "glass"}" data-act="open" data-id="${t.id}">
-    <button class="check" data-act="complete" data-id="${t.id}" aria-label="완료"></button>
+  return `<div class="task ${inner ? "inner" : "glass"}" data-act="open" data-id="${esc(t.id)}">
+    <button class="check" data-act="complete" data-id="${esc(t.id)}" aria-label="완료"></button>
     <div class="tile">${icon(t.cat.icon)}</div>
     <div class="info"><div class="t">${esc(t.title)}</div><div class="s">${esc(sub)}</div><div class="s">${inner ? fmtTime(t.dueAt) : fmtDate(t.dueAt)}</div></div>
     <div class="trail"><div class="row">${t.shared ? `<span class="badge blue">공지</span>` : ""}${t.fromLms ? `<span class="badge gray">LMS</span>` : ""}<span class="badge ${urgent(t.dueAt, now) ? "blue" : "gray"}">${remaining(t.dueAt, now)}</span></div>
-      ${canEdit(t) ? `<button class="link sub" data-act="trash" data-id="${t.id}">삭제</button>` : ""}</div>
+      ${canEdit(t) ? `<button class="link sub" data-act="trash" data-id="${esc(t.id)}">삭제</button>` : ""}</div>
   </div>`;
 }
 
@@ -916,7 +954,7 @@ function Activities() {
       <h3>${esc(a.title)}</h3>
       <p class="act-org">${esc(a.org || "")}${a.period ? ` · ${esc(a.period)}` : ""}</p>
       ${a.target || a.apply ? `<p class="act-meta">${[a.target && `대상 ${esc(a.target)}`, a.apply && `지원 ${esc(a.apply)}`].filter(Boolean).join(" · ")}</p>` : ""}
-      <div class="act-btns"><a class="pill lite" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">공고 보기</a>
+      <div class="act-btns"><a class="pill lite" href="${esc(safeHttp(a.link))}" target="_blank" rel="noopener noreferrer">공고 보기</a>
         ${added ? `<span class="act-added">${icon("check", "currentColor")}일정에 있음</span>`
           : a.always || !a.deadline ? "" : `<button class="pill filled" data-act="act-add" data-id="${esc(a.id)}" ${S.busy ? "disabled" : ""}>일정에 추가</button>`}</div>
     </article>` + ad;
@@ -1043,8 +1081,8 @@ function DayBox(d, list, boxed) {
   const rows = list.map((t) => {
     const sub = (t.fromLms ? [t.course, t.cat.label] : [shownIds().length > 1 ? teamName(t.teamId) : "", t.cat.label, t.place]).filter(Boolean).join(" · ");
     const hot = t.dueAt < now ? "hot" : isT ? "today" : "";
-    return `<div class="trow" data-act="open" data-id="${t.id}">
-      <button class="check" data-act="complete" data-id="${t.id}" aria-label="완료"></button>
+    return `<div class="trow" data-act="open" data-id="${esc(t.id)}">
+      <button class="check" data-act="complete" data-id="${esc(t.id)}" aria-label="완료"></button>
       <div class="info"><div class="t"><span>${esc(t.title)}</span>${t.shared ? `<em class="otag">공지</em>` : ""}${t.fromLms ? `<em class="gtag">LMS</em>` : ""}</div><div class="s">${esc(sub)}</div></div>
       <span class="when ${hot}">${dayOf(t.dueAt) === d ? fmtTime(t.dueAt) : `${new Date(t.dueAt).getMonth() + 1}/${new Date(t.dueAt).getDate()} 지남`}</span></div>`;
   }).join("");
@@ -1086,11 +1124,11 @@ function Archive() {
     <div class="segctl"><button class="${!S.showTrash ? "on" : ""}" data-act="seg" data-v="done">완료 ${doneL.length}</button><button class="${S.showTrash ? "on" : ""}" data-act="seg" data-v="trash">휴지통 ${trashL.length}</button></div>
     <p style="font-size:12px;color:var(--sub);margin:10px 4px 0">완료하거나 삭제한 일정은 7일 동안 보관한 뒤 완전히 지워요.</p>
     ${shown.length === 0 ? `<p class="empty">${S.showTrash ? "휴지통이 비어 있어요." : "최근 7일 동안 완료한 일정이 없어요."}</p>` : ""}
-    ${shown.map((t) => { const at = archivedAt(t) || now; return `<div class="task glass done" data-act="open" data-id="${t.id}">
+    ${shown.map((t) => { const at = archivedAt(t) || now; return `<div class="task glass done" data-act="open" data-id="${esc(t.id)}">
       <span class="check ${t.deletedAt == null ? "on" : ""}">${t.deletedAt == null ? icon("check", "currentColor", 3) : ""}</span>
       <div class="info"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.fromLms ? [t.course, t.cat.label].filter(Boolean).join(" · ") : t.cat.label)}</div><div class="s">${t.deletedAt != null ? "삭제" : "완료"} ${fmtDate(at)}</div><span class="badge gray" style="margin-top:4px">${purgeIn(at, now)}</span></div>
-      <div class="trail"><button class="link" data-act="${t.deletedAt != null ? "restore" : "undone"}" data-id="${t.id}">${t.deletedAt != null ? "복원" : "되돌리기"}</button>
-        ${canEdit(t) ? `<button class="link danger" data-act="ask-purge" data-id="${t.id}">완전 삭제</button>` : ""}</div></div>`; }).join("")}
+      <div class="trail"><button class="link" data-act="${t.deletedAt != null ? "restore" : "undone"}" data-id="${esc(t.id)}">${t.deletedAt != null ? "복원" : "되돌리기"}</button>
+        ${canEdit(t) ? `<button class="link danger" data-act="ask-purge" data-id="${esc(t.id)}">완전 삭제</button>` : ""}</div></div>`; }).join("")}
   </section>`;
 }
 
@@ -1102,12 +1140,12 @@ function Groups(asTab = false) {
       const me = myMember(g.id);
       const others = Object.entries(S.members[g.id] || {}).filter(([uid, m]) => uid !== S.user.uid && m.name)
         .map(([, m]) => m).sort((a, b) => a.name.localeCompare(b.name, "ko"));
-      return `<div class="glass group-card"><div class="group-row" data-act="toggle-group" data-v="${g.id}">
+      return `<div class="glass group-card"><div class="group-row" data-act="toggle-group" data-v="${esc(g.id)}">
         <span class="gbox ${on ? "on" : ""}">${on ? icon("check", "currentColor", 3) : ""}</span>
         <div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:6px"><b class="gname">${esc(g.name)}</b><span class="badge ${owner ? "blue" : "gray"}">${owner ? "리더" : "팀원"}</span></div>
           <div style="font-size:12px;color:var(--sub)">${owner ? `초대 코드 ${esc(g.code)}` : on ? "내 리마인더에 반영 중" : "반영 안 함"}</div></div>
-        <button class="link sub" data-act="leave" data-v="${g.id}">나가기</button></div>
-        <div class="me-row" data-act="edit-member" data-v="${g.id}"><div style="flex:1;min-width:0">
+        <button class="link sub" data-act="leave" data-v="${esc(g.id)}">나가기</button></div>
+        <div class="me-row" data-act="edit-member" data-v="${esc(g.id)}"><div style="flex:1;min-width:0">
           <small>이 그룹에서 나</small><div class="me">${memberHtml(me.name, me.title)}</div>
           ${others.length ? `<div class="others">${others.map((m) => memberHtml(m.name, m.title)).join(" · ")}</div>` : ""}</div>
           <span class="edit">${me.title ? "수정" : "직책 정하기"}</span></div></div>`; }).join("")}
@@ -1191,7 +1229,7 @@ function Form(t) {
       ${t && !isActive(t) ? `<span class="badge gray">${t.deletedAt != null ? "휴지통" : "완료"} · ${purgeIn(archivedAt(t) || Date.now(), Date.now())}</span>` : ""}
       ${t?.fromLms ? `<div><span class="field-label">과목</span><div style="font-size:15px;font-weight:500">${esc(t.course || "LMS")}</div></div>` : ""}
       ${S.teams.length > 1 && !t?.fromLms ? `<div><span class="field-label">그룹</span><div class="chips">
-        ${S.teams.map((g) => `<button class="chip ${g.id === d.teamId ? "on" : "lite"}" data-act="pick-group" data-v="${g.id}" ${t && g.id !== d.teamId ? "disabled" : ""}>${esc(g.name)}</button>`).join("")}</div></div>` : ""}
+        ${S.teams.map((g) => `<button class="chip ${g.id === d.teamId ? "on" : "lite"}" data-act="pick-group" data-v="${esc(g.id)}" ${t && g.id !== d.teamId ? "disabled" : ""}>${esc(g.name)}</button>`).join("")}</div></div>` : ""}
       <div><span class="field-label">카테고리</span><div class="chips">
         ${choices.map((c) => `<button class="chip ${c.key === d.cat.key ? "on" : "lite"}" data-act="pick-cat" data-v="${esc(c.key)}" ${locked && c.key !== d.cat.key ? "disabled" : ""}>${esc(c.label)}</button>`).join("")}
         ${locked ? "" : `<button class="chip lite" data-act="add-cat">+ 추가</button>`}</div>
@@ -1227,7 +1265,7 @@ async function loadDrawer() {
     const fs = await getDocs(query(col, orderBy("fileUrl"), limit(500)));
     const rs = await getDocs(query(col, orderBy("sentAt"), limitToLast(500)));
     if (S.chatTeamId !== tid) return;
-    S.drawer.files = fs.docs.map((d) => d.data()).sort((a, b) => b.sentAt - a.sentAt);
+    S.drawer.files = fs.docs.map((d) => d.data()).filter((m) => safeFile(m.fileUrl)).sort((a, b) => b.sentAt - a.sentAt);
     S.drawer.links = rs.docs.map((d) => d.data()).flatMap((m) => (m.text || "").match(LINK_RE)?.map((u) => ({ m, url: u.replace(/[.,)」]+$/, "") })) || [])
       .sort((a, b) => b.m.sentAt - a.m.sentAt);
   } catch (e) { S.drawer.error = message(e); }
@@ -1250,13 +1288,13 @@ function Drawer() {
       const byMonth = {};
       photos.forEach((m) => { const dt = new Date(m.sentAt), k = `${dt.getFullYear()}년 ${dt.getMonth() + 1}월`; (byMonth[k] ||= []).push(m); });
       body = Object.entries(byMonth).map(([k, list]) => `<h3 class="drawer-month">${k}</h3><div class="photo-grid">${list.map((m) =>
-        `<a href="${esc(m.fileUrl)}" target="_blank" rel="noopener"><img src="${esc(m.fileUrl)}" alt="${esc(m.fileName)}" loading="lazy"></a>`).join("")}</div>`).join("");
+        `<a href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><img src="${esc(safeFile(m.fileUrl))}" alt="${esc(m.fileName)}" loading="lazy"></a>`).join("")}</div>`).join("");
     }
   } else if (d.tab === "file") {
-    body = docs.length ? docs.map((m) => `<a class="glass drow" href="${esc(m.fileUrl)}" target="_blank" rel="noopener"><span class="ic">${icon("assignment")}</span>
+    body = docs.length ? docs.map((m) => `<a class="glass drow" href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><span class="ic">${icon("assignment")}</span>
       <span class="tx"><b>${esc(m.fileName)}</b><small>${sizeLabel(m.fileSize || 0)} · ${fmtDate(m.sentAt)} · ${esc(who(m))}</small></span></a>`).join("") : note("아직 주고받은 파일이 없어요.");
   } else {
-    body = links.length ? links.map(({ m, url }) => `<a class="glass drow" href="${esc(url)}" target="_blank" rel="noopener"><span class="ic">${icon("link")}</span>
+    body = links.length ? links.map(({ m, url }) => `<a class="glass drow" href="${esc(safeHttp(url))}" target="_blank" rel="noopener"><span class="ic">${icon("link")}</span>
       <span class="tx"><b>${esc(url.replace(/^https?:\/\//, ""))}</b><small>${fmtDate(m.sentAt)} · ${esc(who(m))}</small></span></a>`).join("") : note("최근 대화에 링크가 없어요.");
   }
   return `<section class="content no-tab"><div class="segctl seg3">${tabs.map(([k, l]) => `<button class="${(d.tab || "photo") === k ? "on" : ""}" data-act="drawer-tab" data-v="${k}">${l}</button>`).join("")}</div>${body}</section>`;
@@ -1272,17 +1310,17 @@ function Chat() {
     const mem = S.members[S.chatTeamId]?.[m.uid];
     const who = memberHtml(mem?.name || m.name, mem ? mem.title : (m.title || ""));
     let body;
-    if (m.fileUrl) {
+    if (m.fileUrl && safeFile(m.fileUrl)) {
       body = (m.fileMime || "").startsWith("image/")
-        ? `<a href="${esc(m.fileUrl)}" target="_blank" rel="noopener"><img class="photo" src="${esc(m.fileUrl)}" alt="${esc(m.fileName)}" loading="lazy"></a>`
-        : `<a class="file ${mine ? "" : "lite"}" href="${esc(m.fileUrl)}" target="_blank" rel="noopener"><span class="ic">${icon("assignment")}</span><span><b>${esc(m.fileName)}</b><small>${sizeLabel(m.fileSize || 0)}</small></span></a>`;
+        ? `<a href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><img class="photo" src="${esc(safeFile(m.fileUrl))}" alt="${esc(m.fileName)}" loading="lazy"></a>`
+        : `<a class="file ${mine ? "" : "lite"}" href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><span class="ic">${icon("assignment")}</span><span><b>${esc(m.fileName)}</b><small>${sizeLabel(m.fileSize || 0)}</small></span></a>`;
     } else body = `<div class="bubble ${mine ? "" : "lite"}">${esc(m.text)}</div>`;
     return `${newDay ? `<div class="daydiv"><span class="lite">${fmtDay(d)}</span></div>` : ""}
       <div class="msg ${mine ? "mine" : ""}">${showName && !mine ? `<div class="who">${who}</div>` : ""}
         <div class="line">${body}<span class="time">${fmtTime(m.sentAt)}</span></div></div>`;
   }).join("");
   const chips = S.teams.length > 1 ? `<div class="chips" style="padding:0 16px 6px">${S.teams.map((g) =>
-    `<button class="chip ${g.id === S.chatTeamId ? "on" : "lite"}" data-act="chat-team" data-v="${g.id}">${esc(g.name)}</button>`).join("")}</div>` : "";
+    `<button class="chip ${g.id === S.chatTeamId ? "on" : "lite"}" data-act="chat-team" data-v="${esc(g.id)}">${esc(g.name)}</button>`).join("")}</div>` : "";
   return `<section class="chat">${chips}<div class="msgs">${rows || `<p class="empty">아직 메시지가 없어요.<br>첫 메시지를 보내 보세요.</p>`}</div>
     <form class="composer" id="chat-form">
       <label class="attach lite" aria-label="파일 첨부">${S.busy ? "…" : icon("clip")}<input type="file" id="chat-file" hidden></label>

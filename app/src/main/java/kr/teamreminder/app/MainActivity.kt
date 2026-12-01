@@ -216,6 +216,8 @@ class MainActivity : ComponentActivity() {
         val ts = Session.teams(p.teamIds)
         profile = p
         teams = ts
+        // 내가 리더인 그룹의 초대 코드 문서 확인 (예전 그룹)
+        ts.forEach { runCatching { Session.ensureCode(it) } }
         team = ts.firstOrNull { it.id == p.teamId } ?: ts.firstOrNull()
         saveNotifySession()
     }
@@ -284,6 +286,7 @@ class MainActivity : ComponentActivity() {
                 val ts = p?.let { Session.teams(it.teamIds) }.orEmpty()
                 profile = p
                 teams = ts
+                ts.forEach { runCatching { Session.ensureCode(it) } }
                 team = ts.firstOrNull { it.id == p?.teamId } ?: ts.firstOrNull()
                 Plan.watch(this@MainActivity, p?.uid)
                 if (p != null) {
@@ -704,7 +707,7 @@ class MainActivity : ComponentActivity() {
             val now = shownIds
             val next = if (id in now) now - id else now + id
             profile = p.copy(shownTeamIds = next)
-            scope.launch { try { Session.setShown(next) } catch (e: Exception) { writeFailed(e) } }
+            scope.launch { try { Session.setShown(next, teams.map { it.id }) } catch (e: Exception) { writeFailed(e) } }
         }
 
         Column(
@@ -1620,7 +1623,7 @@ class MainActivity : ComponentActivity() {
                 if (meta.isNotBlank()) Text(meta, fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Sub, modifier = Modifier.padding(top = 2.dp))
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("공고 보기", onClick = {
-                        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(a.link))) }
+                        if (FileShare.isWeb(a.link)) runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(a.link))) }
                     }, modifier = Modifier.heightIn(min = 40.dp))
                     when {
                         added -> Text("✓ 일정에 있음", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ui.AccentDeep)

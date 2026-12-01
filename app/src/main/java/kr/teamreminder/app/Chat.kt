@@ -118,7 +118,8 @@ object TeamChat {
     private fun toMessage(d: DocumentSnapshot): ChatMessage? {
         val sentAt = d.getLong("sentAt") ?: return null
         val url = d.getString("fileUrl")
-        val file = if (url != null) SharedFile(url, d.getString("fileName").orEmpty(), d.getLong("fileSize") ?: 0, d.getString("fileMime").orEmpty()) else null
+        // 우리 저장소 주소가 아니면 파일로 다루지 않는다 (다른 주소·딥링크를 파일처럼 보내는 것 막기)
+        val file = if (url != null && FileShare.isOurs(url)) SharedFile(url, d.getString("fileName").orEmpty(), d.getLong("fileSize") ?: 0, d.getString("fileMime").orEmpty()) else null
         return ChatMessage(
             d.id, d.getString("uid").orEmpty(), d.getString("name").orEmpty(), d.getString("text").orEmpty(), sentAt, file,
             d.getString("title").orEmpty(),
@@ -375,7 +376,8 @@ fun ChatDrawer(teamId: String, members: Map<String, Member>) {
             error = Session.message(e)
         }
     }
-    val open = { url: String ->
+    val open = open@{ url: String ->
+        if (!FileShare.isOurs(url) && !FileShare.isWeb(url)) return@open
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         catch (e: Exception) { Toast.makeText(context, "열 수 있는 앱이 없어요.", Toast.LENGTH_SHORT).show() }
     }

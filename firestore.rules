@@ -1,71 +1,97 @@
 rules_version = '2';
 
-// 팀 리마인더 접근 규칙. Firebase 콘솔 → Firestore → 규칙에 붙여 넣어 게시한다.
+// 모아 접근 규칙 (2026-12-02 보안 점검 후 개편)
+// - 그룹 소속은 teams/{id}/members/{uid} 문서가 있는지로만 판단한다 (내 정보의 teamIds는 화면용, 믿지 않음)
+// - 멤버 문서는 리더이거나, 그 그룹의 초대 코드(joinCode)를 아는 사람만 만들 수 있다
+// - 초대 코드는 codes/{코드} 로 따로: 코드를 아는 사람만 하나씩 읽고, 목록 조회는 막는다
+// - 회원 정보(users)는 본인만, 그룹 정보(teams)는 멤버·리더만 읽는다
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    // 그룹 소속: 지금 그룹(teamId)이거나 내 그룹 목록(teamIds)에 있으면 (한 사람이 여러 그룹에 들어갈 수 있다)
-    function inTeam(teamId) {
-      return signedIn() && (me().teamId == teamId || teamId in me().get('teamIds', []));
+    function teamDoc(teamId) { return get(/databases/$(database)/documents/teams/$(teamId)); }
+    function isMember(teamId) {
+      return signedIn() && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
     }
-    function ownsTeam(teamId) {
-      return get(/databases/$(database)/documents/teams/$(teamId)).data.ownerUid == request.auth.uid;
-    }
+    function ownsTeam(teamId) { return signedIn() && teamDoc(teamId).data.ownerUid == request.auth.uid; }
+    // 문서 ID: 영문·숫자·-·_ 만 (따옴표 등을 넣어 화면을 깨뜨리는 것 방지)
+    function okId(id) { return id.matches('^[A-Za-z0-9_-]{1,64}$'); }
+    function okCode(c) { return c is string && c.matches('^[A-Z0-9]{6}$'); }
 
-    // 내 정보는 나만 고친다. 리더 역할은 실제로 그 팀을 만든 사람만 가질 수 있다.
+    // 내 정보: 나만 읽고 고친다. 리더 역할은 실제로 그 팀을 만든 사람만
     match /users/{uid} {
-      allow read: if signedIn();
+      allow read: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
-        && (request.resource.data.role != 'owner' || ownsTeam(request.resource.data.teamId));
-      // 회원 탈퇴: 내 정보는 내가 지울 수 있다
+        && (request.resource.data.get('role', 'member') != 'owner' || ownsTeam(request.resource.data.teamId));
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
-    // 요금제 { tier: "plus"|"pro", until }: 나만 읽는다. 앱은 쓸 수 없고 결제 확인 서버(서비스 계정)만 쓴다
+    // 요금제: 나만 읽는다. 결제 확인 서버(서비스 계정)만 쓴다
     match /plans/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
 
-    match /teams/{teamId} {
-      // 초대 코드로 팀을 찾아야 하므로 로그인한 사람은 팀 정보를 읽을 수 있다
-      allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
-      allow update, delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    // 초대 코드 → 그룹
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && okCode(code)
+        && request.resource.data.keys().hasOnly(['teamId'])
+        && teamDoc(request.resource.data.teamId).data.ownerUid == request.auth.uid
+        && teamDoc(request.resource.data.teamId).data.code == code;
+      allow delete: if signedIn() && teamDoc(resource.data.teamId).data.ownerUid == request.auth.uid;
+    }
 
-      // 일정: 팀원 누구나 등록. 기본은 등록한 사람만 보는 개인 일정이고,
-      // shared(팀 공지)가 참이면 팀원 전체가 본다.
-      // 내용 수정·삭제는 등록한 사람, 공지라면 리더도. 볼 수 있는 사람은 자기 완료 체크(doneBy)를 바꿀 수 있다
+    match /teams/{teamId} {
+      allow read: if isMember(teamId) || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn() && okId(teamId)
+        && request.resource.data.ownerUid == request.auth.uid && okCode(request.resource.data.code);
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid && okCode(request.resource.data.code);
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // 멤버(= 소속): 그룹 안에서 쓰는 이름·직책, 들어올 때 쓴 코드, 내 리마인더 반영 여부
+      match /members/{uid} {
+        function okFields() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['name', 'title', 'joinCode', 'shown'])
+            && d.get('name', '') is string && d.get('name', '').size() <= 20
+            && d.get('title', '') is string && d.get('title', '').size() <= 12
+            && d.get('shown', true) is bool;
+        }
+        allow read: if isMember(teamId);
+        allow create: if signedIn() && request.auth.uid == uid && okFields()
+          && (ownsTeam(teamId) || request.resource.data.get('joinCode', '') == teamDoc(teamId).data.code);
+        allow update: if signedIn() && request.auth.uid == uid && okFields()
+          && request.resource.data.get('joinCode', '') == resource.data.get('joinCode', '');
+        // 나가기(본인) · 내보내기(리더)
+        allow delete: if signedIn() && (request.auth.uid == uid || ownsTeam(teamId));
+      }
+
+      // 일정: 멤버 누구나 등록. 기본은 등록한 사람만 보는 개인 일정, shared(팀 공지)면 멤버 전체가 본다.
+      // 내용 수정·삭제는 등록한 사람, 공지라면 리더도. 볼 수 있는 사람은 자기 완료 체크(doneBy.내uid)만 바꾼다
       match /tasks/{taskId} {
         function mine() { return resource.data.createdBy == request.auth.uid; }
         function isShared() { return resource.data.shared == true; }
-        // 공지는 그 그룹을 만든 리더도 고치고 지울 수 있다 (내 "지금 그룹" 역할과 상관없이)
         function canManage() { return mine() || (isShared() && ownsTeam(teamId)); }
 
-        allow read: if inTeam(teamId) && (isShared() || mine());
-        allow create: if inTeam(teamId) && request.resource.data.createdBy == request.auth.uid;
-        allow update: if inTeam(teamId) && canManage()
+        allow read: if isMember(teamId) && (isShared() || mine());
+        allow create: if isMember(teamId) && okId(taskId) && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isMember(teamId) && canManage()
           && request.resource.data.createdBy == resource.data.createdBy;
-        allow update: if inTeam(teamId) && (isShared() || mine())
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['doneBy']);
-        allow delete: if inTeam(teamId) && canManage();
+        allow update: if isMember(teamId) && (isShared() || mine())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['doneBy'])
+          && request.resource.data.get('doneBy', {}).diff(resource.data.get('doneBy', {})).affectedKeys().hasOnly([request.auth.uid]);
+        allow delete: if isMember(teamId) && canManage();
       }
 
-      // 채팅: 팀원 모두 읽고 쓰기 (자기 이름으로만)
+      // 채팅: 멤버 모두 읽고 쓰기 (자기 이름으로만). 첨부 주소는 우리 저장소만
       match /messages/{messageId} {
-        allow read: if inTeam(teamId);
-        allow create: if inTeam(teamId) && request.resource.data.uid == request.auth.uid;
-      }
-
-      // 멤버: 그룹 안에서 쓰는 이름·직책. 팀원 모두 읽고, 자기 것만 고친다
-      match /members/{uid} {
-        allow read: if inTeam(teamId);
-        allow create, update: if inTeam(teamId) && request.auth.uid == uid
-          && request.resource.data.keys().hasOnly(['name', 'title'])
-          && request.resource.data.name is string && request.resource.data.name.size() <= 20
-          && request.resource.data.get('title', '') is string && request.resource.data.get('title', '').size() <= 12;
-        allow delete: if signedIn() && request.auth.uid == uid;
+        allow read: if isMember(teamId);
+        allow create: if isMember(teamId) && okId(messageId) && request.resource.data.uid == request.auth.uid
+          && (!('fileUrl' in request.resource.data)
+              || (request.resource.data.fileUrl is string
+                  && request.resource.data.fileUrl.matches('^https://hmsgclgjmbtwsuruqakt[.]supabase[.]co/storage/v1/object/public/team-files/.+')));
       }
     }
   }

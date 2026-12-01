@@ -27,6 +27,13 @@ object FileShare {
 
     val configured: Boolean get() = BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_KEY.isNotBlank()
 
+    /** 우리 저장소에 올린 파일 주소인지 (채팅으로 받은 다른 주소·다른 앱 딥링크는 열지 않는다). */
+    fun isOurs(url: String): Boolean =
+        BuildConfig.SUPABASE_URL.isNotBlank() && url.startsWith("${BuildConfig.SUPABASE_URL.trimEnd('/')}/storage/v1/object/public/$BUCKET/")
+
+    /** http(s) 주소인지 (외부 링크를 열기 전에). */
+    fun isWeb(url: String): Boolean = url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+
     suspend fun upload(ctx: Context, teamId: String, uri: Uri): SharedFile = withContext(Dispatchers.IO) {
         if (!configured) throw UserError("파일 공유 설정이 아직 안 됐어요.")
         val resolver = ctx.contentResolver

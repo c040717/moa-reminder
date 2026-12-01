@@ -182,14 +182,50 @@ object Session {
         ).await()
     }
 
+    /** 그룹 정보. 내가 소속이 아니면(나간 그룹 등) 읽기가 막혀 null. */
     suspend fun team(id: String): Team? {
-        val d = db.collection("teams").document(id).get().await()
+        val d = try { db.collection("teams").document(id).get().await() } catch (e: Exception) { return null }
         if (!d.exists()) return null
         return Team(d.id, d.getString("name").orEmpty(), d.getString("code").orEmpty(), d.getString("ownerUid").orEmpty())
     }
 
-    /** 여러 그룹 정보를 한꺼번에 읽는다 (없어진 그룹은 빠진다). */
+    /** 여러 그룹 정보를 한꺼번에 읽는다 (없어진·나간 그룹은 빠진다). */
     suspend fun teams(ids: List<String>): List<Team> = ids.mapNotNull { team(it) }
+
+    /*
+     * 그룹 소속은 teams/{id}/members/{uid} 문서로 확인한다 (접근 규칙). 내 정보의 teamIds는 화면용 목록일 뿐.
+     * 초대 코드는 codes/{코드} = { teamId } 로 따로 둔다. 코드를 아는 사람만 하나씩 읽을 수 있다.
+     * 들어갈 때는 멤버 문서에 joinCode를 함께 적고, 규칙이 그 그룹의 코드와 맞는지 확인한다.
+     */
+    private fun newCode() = (1..6).map { CODE_CHARS.random() }.joinToString("")
+
+    private suspend fun myName(uid: String): String =
+        userDoc(uid).get().await().getString("name").orEmpty().trim().take(Members.MAX_NAME).ifBlank { "회원" }
+
+    /** 내가 리더인 그룹의 초대 코드 문서가 없으면 만든다 (예전 그룹, 코드가 다른 그룹과 겹친 경우 새 코드로). */
+    suspend fun ensureCode(team: Team) {
+        val uid = auth.currentUser?.uid ?: return
+        if (team.ownerUid != uid || team.code.isBlank()) return
+        val ref = db.collection("codes").document(team.code)
+        val taken = try {
+            val s = ref.get().await()
+            if (s.exists() && s.getString("teamId") == team.id) return
+            s.exists()
+        } catch (_: Exception) { false }
+        try {
+            if (taken) throw IllegalStateException("taken")
+            ref.set(mapOf("teamId" to team.id)).await()
+        } catch (_: Exception) {
+            repeat(3) {
+                val c = newCode()
+                try {
+                    db.collection("teams").document(team.id).update("code", c).await()
+                    db.collection("codes").document(c).set(mapOf("teamId" to team.id)).await()
+                    return
+                } catch (_: Exception) { /* 다시 */ }
+            }
+        }
+    }
 
     /**
      * 새 그룹을 만들고 만든 사람을 리더로 등록한다. 이미 다른 그룹에 있어도 하나 더 늘어난다.
@@ -199,12 +235,15 @@ object Session {
         val uid = auth.currentUser?.uid ?: throw UserError("다시 로그인해 주세요.")
         if (name.isBlank()) throw UserError("그룹 이름을 입력해 주세요.")
         if (title.trim().length > Members.MAX_TITLE) throw UserError("직책은 ${Members.MAX_TITLE}자 이내로 정해 주세요.")
-        val code = (1..6).map { CODE_CHARS.random() }.joinToString("")
+        val code = newCode()
         val doc = db.collection("teams").document()
-        // 접근 규칙이 "그 팀의 ownerUid인 사람만 리더가 될 수 있다"라서 팀 문서를 먼저 만든다
+        // 접근 규칙: 팀 문서 → (리더라서 코드 없이) 멤버 문서 → 초대 코드 문서 → 내 정보 순서
         doc.set(
             mapOf("name" to name.trim(), "code" to code, "ownerUid" to uid, "createdAt" to FieldValue.serverTimestamp())
         ).await()
+        doc.collection("members").document(uid)
+            .set(mapOf("name" to myName(uid), "title" to title.trim(), "shown" to true)).await()
+        ensureCode(Team(doc.id, name.trim(), code, uid))
         userDoc(uid).set(
             mapOf(
                 "teamId" to doc.id, "role" to ROLE_OWNER,
@@ -212,45 +251,37 @@ object Session {
             ),
             SetOptions.merge(),
         ).await()
-        saveMemberOnEntry(doc.id, uid, title)
-    }
-
-    /**
-     * 그룹을 만들거나 들어갈 때 적은 직책을 그 그룹의 멤버 정보로 남긴다. 이름은 지금 내 이름.
-     * 그룹에는 이미 들어갔으므로 여기서 실패해도 오류로 막지 않는다 (그룹 화면에서 다시 정할 수 있다).
-     */
-    private suspend fun saveMemberOnEntry(teamId: String, uid: String, title: String) {
-        try {
-            val name = userDoc(uid).get().await().getString("name").orEmpty().trim().take(Members.MAX_NAME).ifBlank { "회원" }
-            Members.save(teamId, uid, name, title)
-        } catch (e: Exception) {
-            android.util.Log.w("MoaMembers", "멤버 정보 저장 실패", e)
-        }
     }
 
     /** 초대 코드로 그룹에 들어간다. 이미 들어간 그룹이면 알려 준다. */
     suspend fun joinTeam(code: String, already: List<String> = emptyList(), title: String = "") {
         val uid = auth.currentUser?.uid ?: throw UserError("다시 로그인해 주세요.")
         if (title.trim().length > Members.MAX_TITLE) throw UserError("직책은 ${Members.MAX_TITLE}자 이내로 정해 주세요.")
-        val found = db.collection("teams")
-            .whereEqualTo("code", code.trim().uppercase()).limit(1).get().await()
-        val team = found.documents.firstOrNull() ?: throw UserError("초대 코드에 맞는 그룹이 없어요. 코드를 다시 확인해 주세요.")
-        if (team.id in already) throw UserError("이미 들어가 있는 그룹이에요.")
-        val owner = team.getString("ownerUid") == uid
+        val c = code.trim().uppercase()
+        if (!Regex("^[A-Z0-9]{6}$").matches(c)) throw UserError("초대 코드 6자리를 입력해 주세요.")
+        val found = db.collection("codes").document(c).get().await()
+        val teamId = found.getString("teamId") ?: throw UserError("초대 코드에 맞는 그룹이 없어요. 코드를 다시 확인해 주세요.")
+        if (teamId in already) throw UserError("이미 들어가 있는 그룹이에요.")
+        // 멤버 문서를 만들 때 규칙이 코드를 확인한다 (코드가 틀리면 여기서 막힌다)
+        db.collection("teams").document(teamId).collection("members").document(uid)
+            .set(mapOf("name" to myName(uid), "title" to title.trim(), "joinCode" to c, "shown" to true), SetOptions.merge()).await()
+        val owner = team(teamId)?.ownerUid == uid
         userDoc(uid).set(
             mapOf(
-                "teamId" to team.id, "role" to if (owner) ROLE_OWNER else ROLE_MEMBER,
-                "teamIds" to FieldValue.arrayUnion(team.id), "shownTeamIds" to FieldValue.arrayUnion(team.id),
+                "teamId" to teamId, "role" to if (owner) ROLE_OWNER else ROLE_MEMBER,
+                "teamIds" to FieldValue.arrayUnion(teamId), "shownTeamIds" to FieldValue.arrayUnion(teamId),
             ),
             SetOptions.merge(),
         ).await()
-        saveMemberOnEntry(team.id, uid, title)
     }
 
-    /** 내 리마인더에 반영할 그룹을 바꾼다. */
-    suspend fun setShown(ids: List<String>) {
+    /** 내 리마인더에 반영할 그룹을 바꾼다. 웹 알림도 반영하는 그룹에만 오도록 멤버 문서에 표시. */
+    suspend fun setShown(ids: List<String>, all: List<String> = ids) {
         val uid = auth.currentUser?.uid ?: throw UserError("다시 로그인해 주세요.")
         userDoc(uid).update("shownTeamIds", ids).await()
+        for (t in all) runCatching {
+            db.collection("teams").document(t).collection("members").document(uid).set(mapOf("shown" to (t in ids)), SetOptions.merge())
+        }
     }
 
     /** "지금 그룹"(채팅·새 일정의 기본 그룹)을 바꾼다. role은 그 그룹에서의 역할로 맞춘다. */
@@ -258,10 +289,11 @@ object Session {
         val uid = auth.currentUser?.uid ?: throw UserError("다시 로그인해 주세요.")
         userDoc(uid).update(mapOf("teamId" to team.id, "role" to if (team.ownerUid == uid) ROLE_OWNER else ROLE_MEMBER)).await()
     }
-
     /** 그룹에서 나간다. 그 그룹의 일정·채팅은 남고, 내 화면에서만 사라진다. */
     suspend fun leaveTeam(team: Team, rest: List<Team>) {
         val uid = auth.currentUser?.uid ?: throw UserError("다시 로그인해 주세요.")
+        // 멤버 문서를 지워야 그 그룹 일정·채팅을 더 이상 볼 수 없다
+        try { db.collection("teams").document(team.id).collection("members").document(uid).delete().await() } catch (_: Exception) {}
         val next = rest.firstOrNull()
         userDoc(uid).update(
             mapOf(
