@@ -68,6 +68,8 @@ data class Task(
     val purged: Boolean = false,
     /** 이 일정을 완료 체크한 팀원 수. 서버에서 받은 값이고 폰에는 저장하지 않는다. */
     val doneCount: Int = 0,
+    /** 완료 체크한 팀원 uid (팀 공지의 '팀원 확인'용). 서버에서 받은 값이고 폰에는 저장하지 않는다. */
+    val doneUids: Set<String> = emptySet(),
     /** 등록한 사람의 uid. */
     val createdBy: String = "",
     /** 팀 공지: 참이면 팀원 전체에게 보이고, 거짓이면 등록한 사람만 보는 개인 리마인더. */

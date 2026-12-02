@@ -172,7 +172,20 @@ function toTask(d, uid, teamId) {
     id: d.id, title: x.title || "", dueAt: x.dueAt, done: myDone != null, doneAt: myDone ?? null,
     category: x.category || "etc", cat, place: x.place || "", todo: x.todo || "", submitTo: x.submitTo || "", memo: x.memo || "",
     deletedAt: x.deletedAt ?? null, createdBy: x.createdBy || "", shared: x.shared === true, teamId,
+    doneUids: Object.keys(doneBy),
   };
+}
+/** 팀 공지의 '팀원 확인': 지금 그룹 멤버 중 몇 명이 완료했는지와 사람별 완료 여부 (나간 사람은 세지 않음). */
+function teamCheck(t) {
+  const done = new Set(t.doneUids || []);
+  const people = Object.entries(S.members[t.teamId] || {}).map(([uid, m]) => ({ uid, ...m }))
+    .sort((a, b) => (done.has(b.uid) - done.has(a.uid)) || a.name.localeCompare(b.name));
+  if (!people.length) return "";
+  const n = people.filter((m) => done.has(m.uid)).length;
+  return `<div class="team-check"><div class="field-label row-label"><span>팀원 확인</span><b>${people.length}명 중 ${n}명 완료</b></div>
+    <div class="tc-bar"><i style="width:${Math.round((n / people.length) * 100)}%"></i></div>
+    ${people.map((m) => { const ok = done.has(m.uid); return `<div class="tc-row ${ok ? "ok" : ""}"><span class="tc-av">${esc((m.name || "?").slice(0, 1))}</span>
+      <span class="tc-name">${memberHtml(m.name, m.title)}</span><b>${ok ? "완료" : "아직"}</b></div>`; }).join("")}</div>`;
 }
 const isActive = (t) => !t.done && t.deletedAt == null;
 const archivedAt = (t) => t.deletedAt ?? (t.done ? t.doneAt : null);
@@ -1239,6 +1252,7 @@ function Form(t) {
       ${t?.fromLms ? "" : `<div><span class="field-label">누구와 볼까요</span>
         <div class="segctl"><button class="${d.shared ? "" : "on"}" data-act="set-shared" data-v="" ${dis}>나만 보기</button><button class="${d.shared ? "on" : ""}" data-act="set-shared" data-v="1" ${dis}>${esc(teamName(d.teamId) || "팀")}에 공지</button></div>
         <p class="hint">${d.shared ? "팀원 전체에게 보이고 알림이 가요." : "나만 보는 개인 일정이에요."}</p></div>`}
+      ${t?.shared ? teamCheck(t) : ""}
       <div><div class="field-label row-label"><span>${t?.fromLms ? "마감" : "언제까지"}</span><b>${fmtDay(new Date(d.date + "T00:00").getTime())}</b></div>
         ${locked ? "" : `<div class="days pick">${Array.from({ length: 7 }, (_, i) => { const x = new Date(today() + i * DAY + 3600000); const v = `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
           return `<button type="button" class="pday ${v === d.date ? "on" : ""}" data-act="pick-date" data-v="${v}"><small class="${x.getDay() === 0 ? "sun" : ""}">${i === 0 ? "오늘" : WD[x.getDay()]}</small><b>${x.getDate()}</b></button>`; }).join("")}</div>`}

@@ -86,6 +86,7 @@ object TeamTasks {
             memo = d.getString("memo").orEmpty(),
             deletedAt = d.getLong("deletedAt"),
             doneCount = doneBy?.size ?: 0,
+            doneUids = doneBy?.keys?.mapNotNull { it as? String }?.toSet().orEmpty(),
             createdBy = d.getString("createdBy").orEmpty(),
             shared = d.getBoolean("shared") ?: false,
             customCat = d.getString("catKey")?.takeIf { it.startsWith(Cat.CUSTOM_PREFIX) }?.let {

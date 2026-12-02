@@ -2454,6 +2454,8 @@ class MainActivity : ComponentActivity() {
                             fontSize = 14.sp, color = Ui.Sub,
                         )
                     }
+                    // 이미 올린 팀 공지: 누가 완료했는지 (리더가 같은 공지를 반복하지 않게)
+                    if (initial != null && initial.shared) TeamCheck(initial)
                     // 언제까지: 한 주가 다 보이는 띠에서 바로 고르고, 다른 날은 아래 버튼으로
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FormLabel("언제까지")
@@ -2566,6 +2568,51 @@ class MainActivity : ComponentActivity() {
                         }
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                 )
+            }
+        }
+    }
+
+    /**
+     * 팀 공지의 '팀원 확인': 지금 그룹 멤버 중 몇 명이 완료했는지와 사람별 완료 여부.
+     * 완료 기록은 doneBy.{uid}에 이미 있고, 나간 사람은 세지 않는다.
+     */
+    @Composable
+    private fun TeamCheck(t: Task) {
+        val people = membersByTeam[t.teamId].orEmpty().values
+            .sortedWith(compareBy<Member>({ it.uid !in t.doneUids }, { it.name }))
+        if (people.isEmpty()) return
+        val done = people.count { it.uid in t.doneUids }
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FormLabel("팀원 확인")
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${people.size}명 중 ${done}명 완료", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = if (done == people.size) Ui.Accent else Ui.AccentDeep,
+                    )
+                }
+                // 진행 막대
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Ui.Line)) {
+                    Box(Modifier.fillMaxWidth(done.toFloat() / people.size).height(6.dp).clip(RoundedCornerShape(50)).background(Ui.Accent))
+                }
+                people.forEach { m ->
+                    val ok = m.uid in t.doneUids
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(32.dp).clip(CircleShape).background(if (ok) Ui.AccentSoft else Ui.Line),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(m.name.take(1).ifBlank { "?" }, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (ok) Ui.Accent else Ui.Sub)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            memberText(m.name.ifBlank { "이름 없음" }, m.title, Ui.Sub.copy(alpha = 0.7f)),
+                            fontSize = 14.sp, color = Ui.Ink, modifier = Modifier.weight(1f), maxLines = 1,
+                        )
+                        Text(if (ok) "완료" else "아직", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (ok) Ui.Accent else Ui.Sub)
+                    }
+                }
             }
         }
     }
