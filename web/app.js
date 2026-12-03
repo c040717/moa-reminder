@@ -208,7 +208,8 @@ async function callFn(name, body) {
 const pushFn = (body) => callFn("push", body).catch((e) => console.warn("push", e));
 
 // ───────────── 내 LMS (이 브라우저에만 저장, 팀원에게 안 보임) ─────────────
-const LMS_KEYS = { token: "moa-lms-token", items: "moa-lms-items", state: "moa-lms-state", last: "moa-lms-last" };
+const LMS_KEYS = { on: "moa-lms-on", items: "moa-lms-items", state: "moa-lms-state", last: "moa-lms-last" };
+const OLD_LMS_TOKEN = "moa-lms-token"; // 예전 버전이 브라우저에 저장하던 토큰 (서버 보관으로 옮긴 뒤 지운다)
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 저장 불가(사생활 보호 모드) */ } },
@@ -228,9 +229,11 @@ const maskId = (e) => {
   const name = e.slice(0, at), shown = name.slice(0, name.length <= 3 ? 1 : 2);
   return shown + "*".repeat(Math.max(2, name.length - shown.length)) + e.slice(at);
 };
-const lmsConnected = () => !!ls.get(LMS_KEYS.token, "");
+// LMS 토큰은 브라우저에 두지 않는다: 서버(lms 함수)가 계정별로 암호화해 보관하고, 브라우저에는 "이 계정이 연결됨" 표시만 남긴다
+const lmsConnected = () => !!S.user && ls.get(LMS_KEYS.on, "") === S.user.uid;
 /** 가져온 LMS 항목 + 이 브라우저에서 한 완료·휴지통 표시를 합쳐 일정 모양으로 만든다. */
 function lmsTasks() {
+  if (!lmsConnected()) return []; // 같은 브라우저의 다른 계정에게는 보이지 않게
   const items = ls.get(LMS_KEYS.items, []), st = ls.get(LMS_KEYS.state, {});
   const lecture = DEFAULT_CATS.find((c) => c.key === "lecture"), asg = DEFAULT_CATS.find((c) => c.key === "assignment");
   return items.filter((i) => !st[i.id]?.purged).map((i) => {
@@ -253,11 +256,19 @@ function lmsMark(id, patch) {
   ls.set(LMS_KEYS.state, st);
   mergeTasks();
 }
+/** token을 주면 처음 연결(서버가 확인 후 암호화 보관), 없으면 서버에 보관된 토큰으로 새로 가져온다. */
 async function lmsSync(token) {
-  const t = (token ?? ls.get(LMS_KEYS.token, "")).trim();
-  if (!t) throw userError("LMS 토큰을 넣어 주세요.");
-  const r = await callFn("lms", { token: t });
-  ls.set(LMS_KEYS.token, t);
+  const t = (token ?? "").trim();
+  if (token != null && !t) throw userError("LMS 토큰을 넣어 주세요.");
+  let r;
+  try {
+    r = await callFn("lms", t ? { token: t, save: true } : {});
+  } catch (e) {
+    // 서버에 보관된 토큰이 없거나 만료됨 → 연결 끊김으로 표시하고 다시 연결하게
+    if (!t && /다시 연결/.test(e?.message || "")) { ls.del(LMS_KEYS.on); mergeTasks(); }
+    throw e;
+  }
+  ls.set(LMS_KEYS.on, S.user.uid);
   // LMS에서 제출·시청 완료로 바뀐 항목은 처음 본 시각을 완료 시각으로 기억(7일 보관용)
   const st = ls.get(LMS_KEYS.state, {}), now = Date.now();
   for (const i of r.items) if (i.done && !st[i.id]?.seenDoneAt) st[i.id] = { ...(st[i.id] || {}), seenDoneAt: now };
@@ -270,7 +281,19 @@ async function lmsSync(token) {
   mergeTasks();
   return r;
 }
-function lmsDisconnect() { Object.values(LMS_KEYS).forEach((k) => ls.del(k)); mergeTasks(); }
+/** 연결 해제·로그아웃·탈퇴: 서버에 보관한 토큰도 지운다 (로그인돼 있을 때 먼저 부를 것). */
+async function lmsDisconnect() {
+  if (S.user && (lmsConnected() || ls.get(OLD_LMS_TOKEN, ""))) await callFn("lms", { forget: true }).catch((e) => console.warn("lms forget", e));
+  [...Object.values(LMS_KEYS), OLD_LMS_TOKEN].forEach((k) => ls.del(k));
+  mergeTasks();
+}
+/** 예전 버전이 브라우저에 남긴 토큰이 있으면 서버 보관으로 옮기고 브라우저에서 지운다. */
+async function lmsMigrate() {
+  const old = ls.get(OLD_LMS_TOKEN, "");
+  if (!old || !S.user) return false;
+  try { await lmsSync(old); } finally { ls.del(OLD_LMS_TOKEN); }
+  return true;
+}
 
 // ───────────── 이 기기 알림 (웹 푸시) ─────────────
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -639,7 +662,9 @@ async function startSession(user) {
     syncInterests(S.profile.interests || []);
     render();
     // LMS를 연결해 두었으면 30분 넘게 지났을 때 열 때마다 새로 가져온다
-    if (lmsConnected() && Date.now() - ls.get(LMS_KEYS.last, 0) > 30 * 60000) lmsSync().catch((e) => console.warn("lms", e));
+    lmsMigrate().then((moved) => {
+      if (!moved && lmsConnected() && Date.now() - ls.get(LMS_KEYS.last, 0) > 30 * 60000) return lmsSync();
+    }).catch((e) => console.warn("lms", e));
   } catch (e) { S.view = "landing"; S.error = message(e); render(); }
 }
 async function rename(name) {
@@ -722,7 +747,7 @@ async function deleteAccount() {
     await deleteDoc(doc(db, "teams", t.id, "members", uid)).catch(() => {});
   }
   await disablePush().catch(() => {});
-  lmsDisconnect();
+  await lmsDisconnect();
   await deleteDoc(doc(db, "users", uid));
   try { await deleteUser(user); } catch (e) {
     if (String(e.code).includes("requires-recent-login")) throw userError("보안을 위해 로그아웃 후 다시 로그인한 다음, 바로 탈퇴해 주세요.");
@@ -1205,12 +1230,12 @@ function PushCard(bare = false) {
     ${s === "on" ? `<button class="pill lite wide" data-act="push-off">이 기기 알림 끄기</button>` : ""}</div>`;
 }
 
-/** 내 LMS 연결: 토큰은 이 브라우저에만, 가져온 항목도 이 브라우저에만 저장. 서버 함수는 전달만 한다. */
+/** 내 LMS 연결: 토큰은 서버(lms 함수)가 계정별로 암호화 보관, 가져온 항목은 이 브라우저에 저장. */
 function LmsCard(bare = false) {
   const on = lmsConnected(), last = ls.get(LMS_KEYS.last, 0);
   return `<div class="${bare ? "stack" : "glass card-pad stack"}">${bare ? (on ? `<div><span class="badge blue">연결됨</span></div>` : "") : `<div style="display:flex;align-items:center;gap:8px"><b style="flex:1">내 LMS 연결</b>${on ? `<span class="badge blue">연결됨</span>` : ""}</div>`}
-    <p style="font-size:14px;color:var(--sub);line-height:19px;margin:0">LMS 과제와 강의 영상 마감을 내 일정으로 가져와요. 토큰과 가져온 항목은 <b>이 브라우저에만</b> 저장되고 팀원에게는 보이지 않아요.
-      가져올 때 토큰이 모아 중계 서버를 거쳐 학교 LMS로 전달되지만, 서버에는 저장하지 않아요.</p>
+    <p style="font-size:14px;color:var(--sub);line-height:19px;margin:0">LMS 과제와 강의 영상 마감을 내 일정으로 가져와요. 팀원에게는 보이지 않아요.
+      LMS 토큰은 이 브라우저에 남기지 않고, 모아 서버에 <b>암호화해 내 계정에만</b> 보관해 자동으로 가져올 때 써요. 연결 해제·로그아웃하면 바로 지워져요.</p>
     ${on ? `<p style="font-size:12px;color:var(--sub);margin:0">${last ? `마지막으로 가져온 시각: ${fmtDate(last)} · 모아를 열 때마다 자동` : ""}</p>
       <div class="row2"><button class="pill filled" data-act="lms-sync" ${S.busy ? "disabled" : ""}>${S.busy ? "가져오는 중…" : "지금 가져오기"}</button><button class="pill lite" data-act="lms-off">연결 해제</button></div>`
     : `<div><label class="field-label" for="lms-token">LMS 토큰</label><input class="input" id="lms-token" type="password" autocomplete="off" placeholder="LMS → 계정 → 설정 → 새 액세스 토큰"></div>
@@ -1487,7 +1512,7 @@ $app.addEventListener("click", async (ev) => {
     case "toggle-signup": S.signUp = !S.signUp; S.error = null; render(); break;
     case "logout":
       // 다음 사람이 내 LMS·알림을 받지 않게: LMS 토큰·항목 삭제, 이 기기 알림 해제
-      S.dialog = null; lmsDisconnect(); await disablePush().catch(() => {}); await signOut(auth); break;
+      S.dialog = null; await lmsDisconnect(); await disablePush().catch(() => {}); await signOut(auth); break;
     // run()이 먼저 화면을 다시 그려 입력칸이 비므로, 입력값은 run 전에 읽어 둔다
     case "create-team": {
       const name = val("t-name"), team = val("t-team"), title = val("t-team-title");
@@ -1551,7 +1576,7 @@ $app.addEventListener("click", async (ev) => {
       run(async () => { const r = await lmsSync(); S.lmsMsg = `과제·강의 영상 ${r.items.length}개를 가져왔어요${r.videoError ? ` (${r.videoError})` : ""}`; });
       break;
     case "lms-off":
-      if (confirm("LMS 연결을 해제할까요?\n이 브라우저에 저장된 토큰과 가져온 항목을 모두 지워요.")) { lmsDisconnect(); S.lmsMsg = "연결을 해제하고 이 브라우저의 LMS 항목을 지웠어요"; render(); }
+      if (confirm("LMS 연결을 해제할까요?\n서버에 보관한 LMS 토큰과 이 브라우저의 LMS 항목을 모두 지워요.")) { await lmsDisconnect(); S.lmsMsg = "연결을 해제하고 LMS 토큰과 항목을 지웠어요"; render(); }
       break;
     case "toggle-group": {
       if (ev.target.closest('[data-act="leave"]')) break;

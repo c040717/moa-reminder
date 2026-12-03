@@ -1,28 +1,95 @@
 {
-  "firestore": { "rules": "firestore.rules" },
+  "firestore": {
+    "rules": "firestore.rules"
+  },
   "hosting": {
     "public": "web",
-    "ignore": ["firebase.json", "**/.*", "dev-*.json"],
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "dev-*.json"
+    ],
     "headers": [
       {
         "source": "**",
         "headers": [
-          { "key": "X-Content-Type-Options", "value": "nosniff" },
-          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-          { "key": "X-Frame-Options", "value": "DENY" },
-          { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" },
-          { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+          },
+          {
+            "key": "Permissions-Policy",
+            "value": "camera=(), microphone=(), geolocation=()"
+          }
         ]
       },
-      { "source": "sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
-      { "source": "**/*.@(js|css|html|webmanifest)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+      {
+        "source": "sw.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(js|css|html|webmanifest)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "{/,/index.html,/download,/download-c.html,/privacy.html,/admin.html}",
+        "headers": [
+          {
+            "key": "Content-Security-Policy",
+            "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; script-src 'self' https: 'unsafe-eval' 'sha256-vKtmpm4pykjYNn7qH1S3O8GYuc8kfNWUQhESiwDBqqk=' 'sha256-fIfKrYCzFLpExNLGwC9qECIYOT7gliapDWIbWOsS5Yw='; script-src-attr 'none'"
+          }
+        ]
+      }
     ],
     "redirects": [
-      { "source": "/download.html", "destination": "/download", "type": 301 },
-      { "source": "/download-a.html", "destination": "/download", "type": 301 },
-      { "source": "/download-b.html", "destination": "/download", "type": 301 },
-      { "source": "/download-c.html", "destination": "/download", "type": 301 }
+      {
+        "source": "/download.html",
+        "destination": "/download",
+        "type": 301
+      },
+      {
+        "source": "/download-a.html",
+        "destination": "/download",
+        "type": 301
+      },
+      {
+        "source": "/download-b.html",
+        "destination": "/download",
+        "type": 301
+      },
+      {
+        "source": "/download-c.html",
+        "destination": "/download",
+        "type": 301
+      }
     ],
-    "rewrites": [{ "source": "/download", "destination": "/download-c.html" }]
+    "rewrites": [
+      {
+        "source": "/download",
+        "destination": "/download-c.html"
+      }
+    ]
   }
 }

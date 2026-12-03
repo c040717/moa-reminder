@@ -3,12 +3,57 @@
 // 브라우저(아이폰 Safari 웹앱)는 학교 LMS에 직접 요청할 수 없어서 이 함수가 대신 가져온다.
 //  - 고려대 LMS(https://mylms.korea.ac.kr) 말고는 어디에도 연결하지 않는다.
 //  - 모아에 로그인한 사람만 쓸 수 있다 (Firebase 로그인 토큰 확인).
-//  - 사용자의 LMS 토큰은 요청을 처리하는 동안만 쓰고 저장·기록하지 않는다.
+//  - 웹: 처음 연결할 때 { token, save: true }로 보내면, 토큰이 맞을 때만 서버 키로 암호화해 계정별로 보관한다.
+//    그 뒤에는 { }만 보내면 보관한 토큰으로 가져온다. 브라우저에는 토큰을 남기지 않는다
+//    (웹 화면에 악성 스크립트가 끼어들어도 LMS 토큰을 읽어 갈 수 없게).
+//  - 안드로이드 앱: 토큰을 폰에 암호화 저장하고 매번 { token }으로 보낸다 (서버에 보관 안 함).
+//  - { forget: true }: 보관한 토큰을 지운다 (연결 해제·로그아웃·탈퇴).
 //
-// 요청: POST { token: "<LMS 토큰>" }  헤더 x-moa-token: <Firebase ID 토큰>
+// 요청: POST { token?, save?, forget? }  헤더 x-moa-token: <Firebase ID 토큰>
 // 응답: { items: [{ id, title, course, dueAt, done, kind: "assignment" | "lecture" }] }
 
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5.9.6";
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+// ───── 보관 토큰 암호화 (AES-GCM, 키는 서버 비밀 키에서 만든다 — 브라우저·DB만으로는 풀 수 없음) ─────
+function serverKey(): string {
+  const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    const k = keys.default ?? Object.values(keys)[0];
+    if (typeof k === "string" && k) return k;
+  } catch { /* 새 키 없음 */ }
+  return legacy ?? "";
+}
+const db = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), { auth: { persistSession: false } });
+let aesKey: CryptoKey | null = null;
+async function key(): Promise<CryptoKey> {
+  if (aesKey) return aesKey;
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(serverKey()), "HKDF", false, ["deriveKey"]);
+  aesKey = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: new TextEncoder().encode("moa-lms-token-v1"), info: new Uint8Array() },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
+  );
+  return aesKey;
+}
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function saveToken(uid: string, token: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(uid) }, await key(), new TextEncoder().encode(token)));
+  const { error } = await db.from("moa_lms_tokens").upsert({ uid, token_enc: `${b64(iv)}.${b64(ct)}`, updated_at: new Date().toISOString() });
+  if (error) throw new Error(`save: ${error.message}`);
+}
+async function loadToken(uid: string): Promise<string | null> {
+  const { data } = await db.from("moa_lms_tokens").select("token_enc").eq("uid", uid).maybeSingle();
+  if (!data?.token_enc) return null;
+  try {
+    const [iv, ct] = String(data.token_enc).split(".");
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv), additionalData: new TextEncoder().encode(uid) }, await key(), unb64(ct));
+    return new TextDecoder().decode(pt);
+  } catch { return null; }
+}
+const forgetToken = (uid: string) => db.from("moa_lms_tokens").delete().eq("uid", uid);
 
 const PROJECT = "team-reminder-95157";
 const HOST = "https://mylms.korea.ac.kr";
@@ -223,11 +268,29 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: h });
   try {
     if (req.method !== "POST") throw new HttpError(405, "POST만 받아요.");
-    await firebaseUid(req);
-    const { token } = await req.json().catch(() => ({}));
-    if (typeof token !== "string" || token.trim().length < 20) throw new HttpError(400, "LMS 토큰을 넣어 주세요.");
-    const t = token.trim();
-    const cs = await courses(t);
+    const uid = await firebaseUid(req);
+    const body = await req.json().catch(() => ({}));
+    if (body.forget === true) { await forgetToken(uid); return Response.json({ ok: true }, { headers: h }); }
+    let t: string;
+    const given = typeof body.token === "string" ? body.token.trim() : "";
+    if (given) {
+      if (given.length < 20) throw new HttpError(400, "LMS 토큰을 넣어 주세요.");
+      t = given;
+    } else {
+      const saved = await loadToken(uid);
+      if (!saved) throw new HttpError(409, "LMS를 다시 연결해 주세요.");
+      t = saved;
+    }
+    let cs: Map<number, string>;
+    try {
+      cs = await courses(t);
+    } catch (e) {
+      // 보관한 토큰이 만료·취소됐으면 지워서 다시 연결하게 한다
+      if (!given && e instanceof HttpError && e.status === 401) { await forgetToken(uid); throw new HttpError(409, "LMS 토큰이 만료됐어요. 다시 연결해 주세요."); }
+      throw e;
+    }
+    // 처음 연결(웹): 토큰이 맞는 것을 확인한 뒤에만 암호화해 보관
+    if (given && body.save === true) await saveToken(uid, t);
     const items = await planner(t, cs);
     let videoError: string | null = null;
     try {
