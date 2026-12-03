@@ -450,16 +450,19 @@ async function sendText(text) {
 }
 async function sendFile(file) {
   if (file.size > MAX_FILE) throw userError("50MB보다 큰 파일은 올릴 수 없어요.");
-  const ext = (file.name.split(".").pop() || "").slice(0, 8).replace(/[^a-zA-Z0-9]/g, "");
-  const key = `${S.chatTeamId}/${crypto.randomUUID()}${ext ? "." + ext : ""}`;
-  const headers = { apikey: supabase.key, "Content-Type": file.type || "application/octet-stream", "x-upsert": "false" };
-  if (supabase.key.startsWith("eyJ")) headers.Authorization = `Bearer ${supabase.key}`;
-  const res = await fetch(`${supabase.url}/storage/v1/object/${supabase.bucket}/${key}`, { method: "POST", headers, body: file });
+  const ext = file.name.includes(".") ? (file.name.split(".").pop() || "").slice(0, 8).replace(/[^a-zA-Z0-9]/g, "") : "";
+  // upload 함수가 로그인·그룹 멤버를 확인하고 이 파일 하나만 올릴 1회용 주소를 준다 (공개 키만으로는 못 올림)
+  const slot = await callFn("upload", { teamId: S.chatTeamId, ext });
+  if (!slot?.uploadUrl || !safeFile(slot.publicUrl)) throw userError("파일을 올릴 준비를 못 했어요.");
+  const res = await fetch(slot.uploadUrl, {
+    method: "PUT", body: file,
+    headers: { apikey: supabase.key, "Content-Type": file.type || "application/octet-stream", "x-upsert": "false" },
+  });
   if (!res.ok) throw userError(`파일을 올리지 못했어요 (${res.status}).`);
   const me = myMember(S.chatTeamId);
   await addDoc(collection(db, "teams", S.chatTeamId, "messages"), {
     uid: S.user.uid, name: me.name, title: me.title, text: "", sentAt: Date.now(),
-    fileUrl: `${supabase.url}/storage/v1/object/public/${supabase.bucket}/${key}`,
+    fileUrl: slot.publicUrl,
     fileName: file.name, fileSize: file.size, fileMime: file.type || "application/octet-stream",
   });
   notifyChat(S.chatTeamId, me, (file.type || "").startsWith("image/") ? "사진" : `파일: ${file.name}`);

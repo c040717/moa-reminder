@@ -8,7 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.UUID
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
 
 /** 올린 파일 정보. 채팅 메시지에 그대로 담는다. */
 data class SharedFile(val url: String, val name: String, val size: Long, val mime: String) {
@@ -49,19 +51,18 @@ object FileShare {
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: throw UserError("파일을 열지 못했어요.")
         if (bytes.size > MAX_BYTES) throw UserError("50MB보다 큰 파일은 올릴 수 없어요.")
-        // 저장 경로는 영문·숫자만 쓴다 (한글 파일명은 메시지에만 보관)
+        // 저장 경로는 서버가 정한다 (그룹 폴더 + 무작위 이름). 확장자만 영문·숫자로 넘긴다
         val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: name.substringAfterLast('.', "").take(8)
-        val key = "$teamId/${UUID.randomUUID()}" + if (ext.isNotBlank()) ".$ext" else ""
-        val base = BuildConfig.SUPABASE_URL.trimEnd('/')
-        val conn = URL("$base/storage/v1/object/$BUCKET/$key").openConnection() as HttpURLConnection
+        // 1) upload 함수: 로그인·그룹 멤버인지 확인하고 이 파일 하나만 올릴 수 있는 1회용 주소를 준다
+        val slot = uploadSlot(teamId, ext)
+        // 2) 그 주소로 파일을 보낸다 (공개 키만으로는 저장소에 올릴 수 없다)
+        val conn = URL(slot.getString("uploadUrl")).openConnection() as HttpURLConnection
         try {
-            conn.requestMethod = "POST"
+            conn.requestMethod = "PUT"
             conn.doOutput = true
             conn.connectTimeout = 15_000
             conn.readTimeout = 60_000
             conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
-            // 예전 형식(JWT) 공개 키는 Authorization 헤더도 함께 보낸다
-            if (BuildConfig.SUPABASE_KEY.startsWith("eyJ")) conn.setRequestProperty("Authorization", "Bearer ${BuildConfig.SUPABASE_KEY}")
             conn.setRequestProperty("Content-Type", mime)
             conn.setRequestProperty("x-upsert", "false")
             conn.setFixedLengthStreamingMode(bytes.size)
@@ -74,7 +75,35 @@ object FileShare {
         } finally {
             conn.disconnect()
         }
-        SharedFile("$base/storage/v1/object/public/$BUCKET/$key", name, bytes.size.toLong(), mime)
+        val url = slot.getString("publicUrl")
+        if (!isOurs(url)) throw UserError("파일 주소가 이상해요. 다시 시도해 주세요.")
+        SharedFile(url, name, bytes.size.toLong(), mime)
+    }
+
+    /** upload 함수에 1회용 업로드 주소를 받아 온다 { uploadUrl, publicUrl }. */
+    private suspend fun uploadSlot(teamId: String, ext: String): JSONObject {
+        val token = FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.token
+            ?: throw UserError("다시 로그인해 주세요.")
+        val conn = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/functions/v1/upload").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("x-moa-token", token)
+            conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
+            conn.outputStream.use { it.write(JSONObject().put("teamId", teamId).put("ext", ext).toString().toByteArray()) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val j = runCatching { JSONObject(text) }.getOrNull()
+            if (code !in 200..299 || j == null || !j.has("uploadUrl")) {
+                throw UserError(j?.optString("error")?.ifBlank { null } ?: "파일을 올릴 준비를 못 했어요 ($code).")
+            }
+            return j
+        } finally {
+            conn.disconnect()
+        }
     }
 
     fun sizeLabel(bytes: Long): String = when {
