@@ -19,7 +19,7 @@ export const naver = { clientId: "bmDYX5XsyXPzlKI3ycdf" };
 
 // 대외활동 공고 풀: '모아 공고 풀' 시트에 붙인 Apps Script 웹 앱 URL (…/exec). 읽기 전용 공개 목록.
 // 비어 있으면 대외활동 탭에 "준비 중"이 보인다 (이 컴퓨터 localhost에서는 dev-activities.json 예시를 씀).
-export const activities = { url: "https://script.google.com/macros/s/AKfycbwIL1_a5U0pL1Q9yl7x5aosZ0wmIIuT3P5MW_7rXsiB6Hc7unj5RFpud2_n7tkEDne1tg/exec" };
+export const activities = { url: "https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/acts" }; // Supabase acts 함수: Apps Script 공고 풀을 3시간마다 받아 둔 사본
 
 // 대외활동 목록 광고 (Google AdSense). 사이트 승인 후 AdSense → 광고 → 광고 단위(디스플레이)에서 받은 값을 넣는다.
 // 비어 있으면 광고 자리에 "모아 안내"(요금제) 카드가 보인다. client는 "ca-pub-…", slot은 숫자.
