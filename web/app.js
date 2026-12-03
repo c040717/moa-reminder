@@ -291,7 +291,8 @@ async function lmsDisconnect() {
 async function lmsMigrate() {
   const old = ls.get(OLD_LMS_TOKEN, "");
   if (!old || !S.user) return false;
-  try { await lmsSync(old); } finally { ls.del(OLD_LMS_TOKEN); }
+  await lmsSync(old);          // 실패하면 예전 토큰은 그대로 두고 다음에 다시 시도
+  ls.del(OLD_LMS_TOKEN);
   return true;
 }
 
