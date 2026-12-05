@@ -58,7 +58,7 @@
         "headers": [
           {
             "key": "Content-Security-Policy",
-            "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; script-src 'self' https: 'unsafe-eval' 'sha256-vKtmpm4pykjYNn7qH1S3O8GYuc8kfNWUQhESiwDBqqk=' 'sha256-fIfKrYCzFLpExNLGwC9qECIYOT7gliapDWIbWOsS5Yw='; script-src-attr 'none'"
+            "value": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; script-src 'self' https: 'unsafe-eval' 'sha256-t6APoVpwKzb86I0+QSmYmv2/a9Ah7qx47lBKnArAYQ8=' 'sha256-fIfKrYCzFLpExNLGwC9qECIYOT7gliapDWIbWOsS5Yw='; script-src-attr 'none'"
           }
         ]
       }

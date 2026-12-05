@@ -4,8 +4,8 @@
   <meta charset="utf-8">
 <meta name="google-adsense-account" content="ca-pub-2186303001678633">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-  <title>모아</title>
-  <meta name="description" content="일정은 모아가 챙길게요. 팀 일정·공지·채팅을 한곳에.">
+  <title>모아 — 대학생 팀플·과제 마감을 한곳에</title>
+  <meta name="description" content="일정은 모아가 챙길게요. 팀플 공지는 한 번만 올리면 팀원 모두의 일정에, LMS 과제 마감과 대외활동 공고까지 한곳에서 보는 대학생 일정 앱.">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
   <!-- 아이폰 홈 화면에 추가했을 때 앱처럼 보이게 -->
@@ -21,11 +21,96 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css">
   <link rel="stylesheet" href="styles.css">
   <!-- 고른 화면 모드를 그리기 전에 먼저 적용 (깜빡임 방지) -->
-  <script>try { var m = localStorage.getItem("moa-theme"); if (m === "light" || m === "dark") document.documentElement.dataset.theme = m; } catch (e) {}</script>
+  <!-- 로그인해 둔 사람·소셜 로그인에서 돌아온 사람·시작을 누른 사람은 소개 화면 없이 바로 앱 (해시를 firebase.json CSP에 맞출 것) -->
+  <script>try { var m = localStorage.getItem("moa-theme"); if (m === "light" || m === "dark") document.documentElement.dataset.theme = m; } catch (e) {} try { var f = function (s) { for (var i = 0; i < s.length; i++) { if (String(s.key(i)).indexOf("firebase:authUser:") === 0) return true; } return false; }; if (/[?&](code|state|error|tab)=/.test(location.search) || sessionStorage.getItem("moa-start") || f(localStorage) || f(sessionStorage)) document.documentElement.classList.add("app-first"); } catch (e) {}</script>
 </head>
 <body>
   <!-- 화면 배경: Figma와 같은 바탕 그라데이션 + 흐린 원 셋 -->
   <div class="bg" aria-hidden="true"><i class="glow"></i><i class="orb o1"></i><i class="orb o2"></i><i class="orb o3"></i><i class="orb o4"></i><i class="orb o5"></i><i class="orb o6"></i></div>
+  <!-- 로그인 전 첫 화면: 모아 소개 (검색·광고 검토에도 보이는 공개 내용). 로그인한 사람에게는 숨는다 -->
+  <section id="intro" class="intro" aria-label="모아 소개">
+    <header class="intro-top">
+      <a class="intro-brand" href="./"><img src="icon-192.png" width="32" height="32" alt="">모아</a>
+      <nav><a href="#intro-features">기능</a><a href="#intro-faq">자주 묻는 질문</a><a href="download">앱 받기</a><button type="button" class="intro-login" data-intro-start>로그인</button></nav>
+    </header>
+
+    <div class="intro-hero">
+      <div>
+        <p class="intro-eyebrow">대학생을 위한 일정 앱</p>
+        <h1>일정은 모아가 <span>챙길게요.</span></h1>
+        <p class="intro-lead">팀플 공지는 한 번만 올리면 팀원 모두의 일정에 들어가요. 학교 LMS 과제 마감과 대외활동 공고 마감까지, 대학생이 챙겨야 할 마감을 한 화면에 모았어요.</p>
+        <div class="intro-cta">
+          <button type="button" class="intro-btn" data-intro-start>웹에서 시작하기</button>
+          <a class="intro-btn ghost" href="download">안드로이드 앱 받기</a>
+        </div>
+        <p class="intro-note">무료 · 아이폰과 PC는 웹 앱, 안드로이드는 앱으로 같은 계정을 써요.</p>
+      </div>
+      <img class="intro-phone" src="img/moa-ui/home.png" width="412" height="892" alt="오늘·내일·이번 주 마감을 먼저 보여 주는 모아 홈 화면">
+    </div>
+
+    <section class="intro-why">
+      <h2>왜 만들었나요?</h2>
+      <p>대학생은 한 학기에 평균 3개가 넘는 조별 모임에 속하지만, 공지와 일정은 대부분 단톡방 하나로 오갑니다. 대화가 쌓이면 회의 시간은 묻히고, 팀원은 일정을 캘린더에 직접 옮겨 적다가 빠뜨리고, 바뀐 공지는 못 본 사람이 생깁니다. 여기에 LMS 과제와 강의 영상 마감, 대외활동 지원 마감까지 서로 다른 곳에 흩어져 있어요.</p>
+      <p>모아는 이 흩어진 마감을 한곳에 모으기 위해 만든 서비스입니다. 고려대학교 디지털창업 수업에서 시작해, 실제 대학생 인터뷰와 사용자 테스트를 거쳐 계속 고치고 있어요.</p>
+    </section>
+
+    <section class="intro-features" id="intro-features">
+      <h2>모아에서 할 수 있는 것</h2>
+      <article class="intro-feature">
+        <img src="img/moa-ui/add-task.png" width="412" height="892" loading="lazy" alt="새 일정에서 팀 공지로 올리기를 체크하는 화면">
+        <div><h3>공지는 한 번만, 팀원 모두의 일정으로</h3><p>새 일정을 만들 때 "팀 공지로 올리기"만 체크하면 그룹 팀원 모두의 일정과 알림에 바로 들어가요. 기본은 나만 보는 개인 일정이라, 공유하고 싶은 것만 골라서 올릴 수 있어요.</p></div>
+      </article>
+      <article class="intro-feature">
+        <img src="img/moa-ui/team-notice.png" width="412" height="892" loading="lazy" alt="팀 공지 상세에서 4명 중 3명 완료가 보이는 팀원 확인 화면">
+        <div><h3>누가 끝냈는지 한눈에, 팀원 확인</h3><p>팀 공지를 열면 "4명 중 3명 완료"처럼 완료한 팀원 수와 사람별 완료 여부가 보여요. 조장이 같은 공지를 다시 올리거나 한 명씩 물어볼 필요가 줄어요.</p></div>
+      </article>
+      <article class="intro-feature">
+        <img src="img/moa-ui/lms-home.png" width="412" height="892" loading="lazy" alt="LMS 과제와 강의 마감이 과목명과 함께 보이는 홈 화면">
+        <div><h3>LMS 과제·강의 마감이 알아서</h3><p>고려대학교 LMS를 연결하면 과제와 강의 영상 마감을 과목명과 함께 자동으로 가져와요. 가져온 항목은 나에게만 보이고 팀원에게는 보이지 않아요.</p></div>
+      </article>
+      <article class="intro-feature">
+        <img src="img/moa-ui/activities.png" width="412" height="892" loading="lazy" alt="관심 분야별 대외활동 공고와 마감일이 보이는 화면">
+        <div><h3>대외활동 공고도 마감 순으로</h3><p>마케팅·디자인·개발·공모전·인턴 등 관심 분야를 고르면 그 분야 공고만 마감이 가까운 순으로 보여요. "일정에 추가"를 누르면 마감 알림까지 받을 수 있고, 지원은 원문 공고에서 해요.</p></div>
+      </article>
+      <article class="intro-feature">
+        <img src="img/moa-ui/chat-files.png" width="412" height="892" loading="lazy" alt="채팅방에서 주고받은 파일을 모아 보는 채팅방 서랍 화면">
+        <div><h3>그룹 채팅과 채팅방 서랍</h3><p>그룹마다 채팅방이 있고, 주고받은 사진·파일·링크는 채팅방 서랍에서 종류별로 다시 찾을 수 있어요. 내가 보낸 메시지는 수정하거나 지울 수 있어요.</p></div>
+      </article>
+      <article class="intro-feature">
+        <img src="img/moa-ui/home-dark.png" width="412" height="892" loading="lazy" alt="어두운 화면으로 표시된 모아 홈">
+        <div><h3>오늘·내일·이번 주만 딱, 다크 모드까지</h3><p>홈에서는 오늘과 내일 마감을 먼저, 그 아래 이번 주 일정을 날짜별로 보여 줘요. 안드로이드에서는 잠금화면 할 일 카드와 홈 화면 위젯으로 앱을 열지 않고도 확인할 수 있어요.</p></div>
+      </article>
+    </section>
+
+    <section class="intro-steps">
+      <h2>이렇게 시작해요</h2>
+      <ol>
+        <li><b>가입하기</b> 이메일이나 구글·카카오·네이버 계정으로 바로 가입해요.</li>
+        <li><b>그룹 만들기</b> 팀플·동아리·알바 그룹을 만들고 6자리 초대 코드를 팀원에게 보내요.</li>
+        <li><b>일정 올리기</b> 개인 일정은 나만, 팀에 알릴 일정은 팀 공지로 올려요.</li>
+        <li><b>마감 챙기기</b> 홈과 알림, 위젯에서 남은 마감을 확인하고 완료를 체크해요.</li>
+      </ol>
+    </section>
+
+    <section class="intro-faq" id="intro-faq">
+      <h2>자주 묻는 질문</h2>
+      <details><summary>무료인가요?</summary><p>네, 일정·팀 공지·채팅·LMS 연결·대외활동 등 모든 기본 기능을 무료로 쓸 수 있어요. 무료로 쓸 때는 화면에 작은 광고가 나올 수 있어요.</p></details>
+      <details><summary>아이폰에서도 쓸 수 있나요?</summary><p>아이폰은 Safari에서 이 웹 앱을 열고 공유 → 홈 화면에 추가를 누르면 앱처럼 쓸 수 있어요. iOS 16.4 이상에서는 알림도 받을 수 있어요.</p></details>
+      <details><summary>내 개인 일정이 팀원에게 보이나요?</summary><p>아니요. 일정은 기본이 나만 보기이고, 팀 공지로 올린 일정만 그 그룹 팀원에게 보여요. 그룹 정보와 채팅은 그 그룹 멤버만 볼 수 있어요.</p></details>
+      <details><summary>LMS 토큰은 안전한가요?</summary><p>안드로이드 앱은 토큰을 그 폰에만 암호화해 저장해요. 웹은 토큰을 브라우저에 남기지 않고 서버에 계정별로 암호화해 보관하며, 연결 해제·로그아웃하면 바로 지워요.</p></details>
+      <details><summary>어떤 학교 LMS를 지원하나요?</summary><p>지금은 고려대학교 LMS(mylms.korea.ac.kr)를 지원해요. 다른 학교도 같은 방식의 LMS라면 앞으로 넓혀 갈 계획이에요.</p></details>
+    </section>
+
+    <section class="intro-end">
+      <h2>내가 챙겨야 할 마감만, 모아에서</h2>
+      <div class="intro-cta"><button type="button" class="intro-btn" data-intro-start>웹에서 시작하기</button><a class="intro-btn ghost" href="download">안드로이드 앱 받기</a></div>
+    </section>
+
+    <footer class="intro-foot">
+      <a href="download">앱 소개·다운로드</a><a href="privacy.html">개인정보처리방침</a><a href="privacy.html#delete">계정 삭제</a>
+      <p>© 2026 모아 · 고려대학교 디지털창업 5조 D:ON</p>
+    </footer>
+  </section>
   <main id="app"><p class="loading">불러오는 중…</p></main>
   <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="app.js"></script>

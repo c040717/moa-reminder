@@ -644,12 +644,19 @@ async function googleLogin() {
     throw e;
   }
 }
+/** 로그인 전 소개 화면(#intro)을 닫고 앱(로그인 화면 포함)을 보여 준다. 이 탭에서는 다시 소개를 띄우지 않는다. */
+function showApp() {
+  document.documentElement.classList.add("app-first");
+  try { sessionStorage.setItem("moa-start", "1"); } catch { /* 저장 불가 */ }
+}
+document.querySelectorAll("[data-intro-start]").forEach((b) => b.addEventListener("click", () => { showApp(); window.scrollTo(0, 0); }));
 async function startSession(user) {
   taskUnsub.forEach((u) => u()); taskUnsub = [];
   if (chatUnsub) { chatUnsub(); chatUnsub = null; }
   memberUnsub.forEach((u) => u()); memberUnsub = []; S.members = {};
   S.user = user; S.tasksByTeam = {}; S.tasks = []; S.messages = [];
   if (!user) { S.view = "landing"; S.profile = S.team = null; S.teams = []; render(); return; }
+  showApp(); // 로그인돼 있으면 소개 화면을 건너뛰고 바로 앱
   S.view = "loading"; render();
   try {
     await ensureUserDoc(user);
