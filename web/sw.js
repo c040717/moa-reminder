@@ -1,6 +1,6 @@
 // 앱 껍데기(화면 파일)만 저장해 두어 다음에 더 빨리 열리게 한다.
 // 일정·채팅 데이터는 Firebase가 따로 관리하므로 여기서 건드리지 않는다.
-const CACHE = "moa-v28";
+const CACHE = "moa-v29";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "moa.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

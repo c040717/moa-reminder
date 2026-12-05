@@ -811,3 +811,10 @@ html.app-first #intro { display: none; }
   .intro-feature p { font-size: 15px; }
   .intro-foot p { margin: 0; width: 100%; }
 }
+
+.intro-guides-lead { color: var(--sub); margin: -8px 0 18px; }
+.intro-guide-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.intro-guide-list a { display: block; border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; color: var(--ink); text-decoration: none; }
+.intro-guide-list b { display: block; font-size: 16px; margin-bottom: 4px; }
+.intro-guide-list span { color: var(--sub); font-size: 14px; }
+.intro-guides p a { color: var(--accent); font-weight: 700; text-decoration: none; }
