@@ -93,6 +93,14 @@ await t("메시지 완전 삭제(문서 지우기)는 막힘", assertFails(delet
 await t("로그인 안 한 사람이 코드 읽기", assertFails(getDoc(doc(anon, "codes/ABC234"))));
 await t("나간 X가 다시 채팅 읽기", assertFails(getDocs(collection(X, "teams/T/messages"))));
 
+const rep = (who, extra = {}) => ({ reporterUid: who, teamId: "T", messageId: "m2", targetUid: "A", reason: "스팸·광고", text: "내용", fileUrl: "", at: 1, ...extra });
+await t("B가 메시지 신고", assertSucceeds(addDoc(collection(B, "reports"), rep("B"))));
+await t("B가 남의 이름으로 신고", assertFails(addDoc(collection(B, "reports"), rep("A"))));
+await t("X(외부인)가 그룹 메시지 신고", assertFails(addDoc(collection(X, "reports"), rep("X"))));
+await t("B가 없는 사유로 신고", assertFails(addDoc(collection(B, "reports"), rep("B", { reason: "아무거나" }))));
+await t("B가 이상한 필드 넣어 신고", assertFails(addDoc(collection(B, "reports"), rep("B", { admin: true }))));
+await t("신고 목록 읽기는 아무도 못 함", Promise.all([assertFails(getDocs(collection(A, "reports"))), assertFails(getDocs(collection(B, "reports")))]));
+
 console.log(`\n결과: 통과 ${pass} / 실패 ${fail}`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

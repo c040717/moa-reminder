@@ -542,3 +542,75 @@ html:has(.screen-dialog[open]) { overflow: hidden; }
   html { scroll-behavior: auto; }
   .button, .screen-device { transition: none; }
 }
+
+/* ───────── 모션 (2026-12-07): 첫 화면 등장·떠 있기·화면 바뀜, 스크롤 등장, 마우스 반응 ───────── */
+.site-header { transition: box-shadow .25s ease, background-color .25s ease; }
+.site-header.scrolled { box-shadow: 0 8px 24px -16px #1c2f6640; background: #fcfdfffa; }
+.chapter-nav a { transition: background-color .2s, color .2s, border-color .2s; }
+.chapter-nav a.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.button { transition: background-color .18s, border-color .18s, transform .18s ease, box-shadow .18s ease; }
+.button:active { transform: scale(.97); }
+.platform { transition: transform .25s ease, box-shadow .25s ease; }
+
+/* 가운데 폰 화면이 몇 초마다 바뀜 */
+.phone-center { --pad: clamp(3px, .6vw, 8px); }
+.phone-center .cycle {
+  position: absolute; top: var(--pad); left: var(--pad); width: calc(100% - 2 * var(--pad));
+  opacity: 0; transition: opacity .7s ease;
+}
+.phone-center .cycle.show { opacity: 1; }
+.hero-dots { position: absolute; left: 50%; bottom: -.4rem; display: flex; gap: .4rem; transform: translateX(-50%); }
+.hero-dots button {
+  width: .5rem; height: .5rem; padding: 0; border: 0; border-radius: 999px; background: #b9c8ee; cursor: pointer;
+  transition: width .3s ease, background-color .3s;
+}
+.hero-dots button.on { width: 1.4rem; background: var(--blue); }
+.hero-dots button:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.hero-caption {
+  position: absolute; left: 50%; bottom: 1.1rem; transform: translateX(-50%);
+  padding: .3rem .8rem; border-radius: 999px; background: #ffffffe6; box-shadow: 0 6px 18px -10px #1c3d7c80;
+  color: var(--blue-dark); font-size: .85rem; font-weight: 700; white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 첫 화면: 글자는 차례로 올라오고, 양쪽 폰은 가운데에서 펼쳐짐 */
+  .hero-copy > * { animation: moa-up .7s cubic-bezier(.2, .7, .2, 1) both; }
+  .hero-copy > :nth-child(2) { animation-delay: .08s; }
+  .hero-copy > :nth-child(3) { animation-delay: .16s; }
+  .hero-copy > :nth-child(4) { animation-delay: .24s; }
+  .hero-copy > :nth-child(5) { animation-delay: .32s; }
+  .hero h1 span { animation: moa-pop .8s .35s cubic-bezier(.3, 1.5, .5, 1) both; }
+
+  .hero-phone { margin: calc(var(--py, 0) * var(--depth, 10px)) 0 0 calc(var(--px, 0) * var(--depth, 10px)); }
+  .phone-center { --depth: 14px; animation: moa-rise .9s .2s cubic-bezier(.2, .7, .2, 1) both, moa-float 6s 1.1s ease-in-out infinite; }
+  .phone-left { --depth: 24px; animation: moa-fan-l 1s .45s cubic-bezier(.2, .7, .2, 1) both, moa-float 7s 1.45s ease-in-out infinite; }
+  .phone-right { --depth: 24px; animation: moa-fan-r 1s .45s cubic-bezier(.2, .7, .2, 1) both, moa-float 6.5s 1.6s ease-in-out infinite; }
+  .hero-mascot {
+    margin: calc(var(--py, 0) * 34px) 0 0 calc(var(--px, 0) * 34px);
+    animation: moa-hop .8s .9s cubic-bezier(.3, 1.6, .5, 1) both, moa-bob 3.2s 1.7s ease-in-out infinite;
+  }
+  .hero-art::before { animation: moa-spin 40s linear infinite; }
+  .hero-art::after { animation: moa-spin 60s linear infinite reverse; }
+
+  /* 스크롤하면 나타남 (스크립트가 화면 아래에 있는 것만 .reveal로 표시) */
+  .reveal { opacity: 0; translate: 0 2.2rem; transition: opacity .8s cubic-bezier(.2, .7, .2, 1), translate .8s cubic-bezier(.2, .7, .2, 1); transition-delay: var(--delay, 0s); }
+  .reveal.in { opacity: 1; translate: none; }
+  .screen.reveal { translate: 0 3.5rem; }
+  .screen-device.tilt { transition: transform .12s linear, box-shadow .23s ease; }
+
+  @media (hover: hover) {
+    .button:hover { transform: translateY(-2px); box-shadow: 0 10px 20px -12px #173caa99; }
+    .button:active { transform: scale(.97); }
+    .platform:hover { transform: translateY(-4px); box-shadow: 0 22px 40px -26px #1c3d7c66; }
+  }
+}
+
+@keyframes moa-up { from { opacity: 0; translate: 0 1.4rem; } }
+@keyframes moa-pop { from { opacity: 0; scale: .7; } }
+@keyframes moa-rise { from { opacity: 0; translate: 0 3rem; scale: .94; } }
+@keyframes moa-fan-l { from { opacity: 0; translate: 55% 1rem; rotate: 16deg; } }
+@keyframes moa-fan-r { from { opacity: 0; translate: -55% 1rem; rotate: -15deg; } }
+@keyframes moa-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -10px; } }
+@keyframes moa-hop { from { opacity: 0; scale: .4; translate: 0 2rem; } }
+@keyframes moa-bob { 0%, 100% { translate: 0 0; rotate: 0deg; } 50% { translate: 0 -8px; rotate: -4deg; } }
+@keyframes moa-spin { from { transform: translate(-50%, -50%) rotate(-10deg); } to { transform: translate(-50%, -50%) rotate(350deg); } }

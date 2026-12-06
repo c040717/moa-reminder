@@ -54,7 +54,7 @@
         ]
       },
       {
-        "source": "{/,/index.html,/download,/download-c.html,/privacy.html,/admin.html,/about.html,/guide/**}",
+        "source": "{/,/index.html,/download,/download-c.html,/privacy.html,/terms.html,/admin.html,/about.html,/guide/**}",
         "headers": [
           {
             "key": "Content-Security-Policy",

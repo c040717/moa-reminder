@@ -108,6 +108,36 @@ data class ChatMessage(
     }
 }
 
+/**
+ * 차단한 사용자. 이 기기에만 저장하고(내 uid별), 차단한 사람의 메시지는 가리고 알림도 보내지 않는다.
+ * Compose에서 바로 다시 그리도록 상태로도 들고 있다.
+ */
+object Blocks {
+    private fun p(ctx: android.content.Context) = ctx.getSharedPreferences("blocks", android.content.Context.MODE_PRIVATE)
+    private var loadedFor: String? = null
+    var set by mutableStateOf(emptySet<String>())
+        private set
+
+    fun of(ctx: android.content.Context, myUid: String): Set<String> {
+        if (loadedFor != myUid) {
+            set = p(ctx).getStringSet("u_$myUid", emptySet())?.toSet() ?: emptySet()
+            loadedFor = myUid
+        }
+        return set
+    }
+
+    fun block(ctx: android.content.Context, myUid: String, uid: String) = save(ctx, myUid, of(ctx, myUid) + uid)
+    fun unblock(ctx: android.content.Context, myUid: String, uid: String) = save(ctx, myUid, of(ctx, myUid) - uid)
+
+    private fun save(ctx: android.content.Context, myUid: String, s: Set<String>) {
+        p(ctx).edit().putStringSet("u_$myUid", s).apply()
+        set = s; loadedFor = myUid
+    }
+}
+
+/** 신고 사유 (웹과 같은 값). */
+val REPORT_REASONS = listOf("스팸·광고", "욕설·괴롭힘", "음란·불법 정보", "기타")
+
 /** 팀 채팅. Firestore의 teams/{teamId}/messages에 둔다. */
 object TeamChat {
     /** 화면에 불러오는 최근 메시지 수. */
@@ -185,6 +215,20 @@ object TeamChat {
             .addOnSuccessListener { WebPush.chat(teamId, it.getString("name").orEmpty(), from, preview) }
     }
 
+    /**
+     * 메시지 신고. reports 컬렉션에 남기면 운영자가 확인한다 (규칙: 같은 그룹 멤버만 쓰기, 아무도 못 읽음).
+     * 나중에 메시지가 지워져도 확인할 수 있게 내용도 같이 남긴다.
+     */
+    fun report(teamId: String, m: ChatMessage, reporterUid: String, reason: String, onDone: () -> Unit, onError: (Exception) -> Unit) {
+        FirebaseFirestore.getInstance().collection("reports").add(
+            mapOf(
+                "reporterUid" to reporterUid, "teamId" to teamId, "messageId" to m.id, "targetUid" to m.uid,
+                "reason" to reason, "text" to m.text.take(2000), "fileUrl" to (m.file?.url ?: ""),
+                "at" to System.currentTimeMillis(),
+            )
+        ).addOnSuccessListener { onDone() }.addOnFailureListener(onError)
+    }
+
     fun sendFile(teamId: String, from: Member, f: SharedFile, onError: (Exception) -> Unit) {
         col(teamId).add(
             mapOf(
@@ -206,8 +250,12 @@ fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError
     var editing by remember { mutableStateOf<ChatMessage?>(null) }
     var editText by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
+    var reporting by remember { mutableStateOf<ChatMessage?>(null) }
+    var blocking by remember { mutableStateOf<ChatMessage?>(null) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    Blocks.of(context, me.uid)
+    val blocked = Blocks.set
     val scope = rememberCoroutineScope()
     // 첨부: 사진·문서 등 아무 파일이나 고른다
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -261,6 +309,12 @@ fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError
                 Bubble(
                     m, members[m.uid], mine = m.uid == me.uid, showName = newDay || prev?.uid != m.uid,
                     onEdit = { editing = m; editText = m.text }, onDelete = { deleting = m },
+                    blocked = m.uid != me.uid && m.uid in blocked,
+                    onReport = { reporting = m }, onBlock = { blocking = m },
+                    onUnblock = {
+                        Blocks.unblock(context, me.uid, m.uid)
+                        Toast.makeText(context, "차단을 풀었어요.", Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
         }
@@ -296,6 +350,65 @@ fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError
                     }
                 },
                 dismissButton = { TextButton(onClick = { deleting = null }) { Text("취소", color = Ui.Sub) } },
+            )
+        }
+        reporting?.let { m ->
+            var reason by remember(m.id) { mutableStateOf(REPORT_REASONS.first()) }
+            AlertDialog(
+                onDismissRequest = { reporting = null },
+                containerColor = Ui.Card,
+                title = { Text("메시지 신고", fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        Text("운영자가 확인하고 필요하면 조치해요. 신고한 사람은 상대에게 알려지지 않아요.", fontSize = 14.sp, color = Ui.Sub, lineHeight = 20.sp)
+                        Spacer(Modifier.height(8.dp))
+                        REPORT_REASONS.forEach { r ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(Ui.RControl)).clickable { reason = r }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(18.dp).clip(CircleShape)
+                                        .border(2.dp, if (reason == r) Ui.Accent else Ui.Line, CircleShape)
+                                        .padding(4.dp).clip(CircleShape)
+                                        .background(if (reason == r) Ui.Accent else Color.Transparent)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(r, fontSize = 15.sp, color = Ui.Ink)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        TeamChat.report(teamId, m, me.uid, reason, onDone = {
+                            Toast.makeText(context, "신고했어요. 이 사람의 메시지를 그만 보려면 차단할 수 있어요.", Toast.LENGTH_LONG).show()
+                        }, onError = onError)
+                        reporting = null
+                    }) { Text("신고", color = Ui.Danger, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = { TextButton(onClick = { reporting = null }) { Text("취소", color = Ui.Sub) } },
+            )
+        }
+        blocking?.let { m ->
+            val name = members[m.uid]?.name?.ifBlank { null } ?: m.name
+            AlertDialog(
+                onDismissRequest = { blocking = null },
+                containerColor = Ui.Card,
+                title = { Text("${name}님을 차단할까요?", fontSize = 20.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        "이 기기에서 이 사람의 채팅 메시지가 가려지고 채팅 알림도 오지 않아요. 상대에게는 알려지지 않아요. 가려진 메시지를 길게 누르면 언제든 풀 수 있어요.",
+                        fontSize = 14.sp, color = Ui.Sub, lineHeight = 20.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { Blocks.block(context, me.uid, m.uid); blocking = null }) {
+                        Text("차단", color = Ui.Danger, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { blocking = null }) { Text("취소", color = Ui.Sub) } },
             )
         }
         Row(
@@ -357,12 +470,15 @@ private fun DayDivider(label: String) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun Bubble(
+    m: ChatMessage, member: Member?, mine: Boolean, showName: Boolean, onEdit: () -> Unit, onDelete: () -> Unit,
+    blocked: Boolean = false, onReport: () -> Unit = {}, onBlock: () -> Unit = {}, onUnblock: () -> Unit = {},
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
-    // 길게 누르면 메뉴: 글은 복사, 내 메시지는 수정(글만)·삭제. 삭제된 메시지는 메뉴 없음
-    val canMenu = !m.deleted && (mine || m.file == null)
+    // 길게 누르면 메뉴: 글은 복사, 내 메시지는 수정(글만)·삭제, 남의 메시지는 신고·차단. 삭제된 메시지는 메뉴 없음
+    val canMenu = !m.deleted
     val press = Modifier.combinedClickable(enabled = canMenu, onLongClick = { menu = true }, onClick = {})
     Column(
         Modifier.fillMaxWidth().padding(top = if (showName) 6.dp else 0.dp),
@@ -388,6 +504,10 @@ private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boo
             val f = m.file
             Box {
                 when {
+                    blocked && !m.deleted -> Text(
+                        "차단한 사용자의 메시지예요", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = Ui.Sub,
+                        modifier = Modifier.clip(shape).border(1.dp, Ui.Line, shape).then(press).padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
                     m.deleted -> Text(
                         "삭제된 메시지예요", fontSize = 14.sp, fontStyle = FontStyle.Italic, color = Ui.Sub,
                         modifier = Modifier.clip(shape).border(1.dp, Ui.Line, shape).padding(horizontal = 12.dp, vertical = 9.dp),
@@ -408,12 +528,20 @@ private fun Bubble(m: ChatMessage, member: Member?, mine: Boolean, showName: Boo
                     )
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Ui.Card) {
+                    if (blocked) {
+                        DropdownMenuItem(text = { Text("차단 풀기") }, onClick = { menu = false; onUnblock() })
+                        return@DropdownMenu
+                    }
                     if (f == null) DropdownMenuItem(text = { Text("복사") }, onClick = {
                         clipboard.setText(AnnotatedString(m.text)); menu = false
                         Toast.makeText(context, "복사했어요.", Toast.LENGTH_SHORT).show()
                     })
                     if (mine && f == null) DropdownMenuItem(text = { Text("수정") }, onClick = { menu = false; onEdit() })
                     if (mine) DropdownMenuItem(text = { Text("삭제", color = Ui.Danger) }, onClick = { menu = false; onDelete() })
+                    if (!mine) {
+                        DropdownMenuItem(text = { Text("신고") }, onClick = { menu = false; onReport() })
+                        DropdownMenuItem(text = { Text("이 사람 차단", color = Ui.Danger) }, onClick = { menu = false; onBlock() })
+                    }
                 }
             }
             if (!mine) time()

@@ -153,7 +153,8 @@ object Notifier {
         val key = "lastChat_$teamId"
         val seen = p.getLong(key, -1)
         if (seen >= 0 && notify) {
-            val fresh = messages.filter { it.sentAt > seen && it.uid != myUid && !it.deleted }
+            val blocked = Blocks.of(ctx, myUid)
+            val fresh = messages.filter { it.sentAt > seen && it.uid != myUid && !it.deleted && it.uid !in blocked }
             val last = fresh.lastOrNull()
             val prefix = if (teamName.isNotBlank()) "[$teamName] " else ""
             if (last != null) {

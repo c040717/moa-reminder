@@ -103,5 +103,18 @@ service cloud.firestore {
           && (!('fileUrl' in request.resource.data) || request.resource.data.fileUrl == resource.data.get('fileUrl', ''));
       }
     }
+
+    // 채팅 신고: 같은 그룹 멤버가 자기 이름으로만 남기고, 앱에서는 아무도 못 읽는다 (운영자가 콘솔에서 확인)
+    match /reports/{reportId} {
+      allow read, update, delete: if false;
+      allow create: if signedIn() && okId(reportId)
+        && request.resource.data.keys().hasOnly(['reporterUid', 'teamId', 'messageId', 'targetUid', 'reason', 'text', 'fileUrl', 'at'])
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.teamId is string && okId(request.resource.data.teamId)
+        && isMember(request.resource.data.teamId)
+        && request.resource.data.messageId is string
+        && request.resource.data.reason in ['스팸·광고', '욕설·괴롭힘', '음란·불법 정보', '기타']
+        && request.resource.data.get('text', '') is string && request.resource.data.get('text', '').size() <= 2000;
+    }
   }
 }

@@ -818,3 +818,7 @@ html.app-first #intro { display: none; }
 .intro-guide-list b { display: block; font-size: 16px; margin-bottom: 4px; }
 .intro-guide-list span { color: var(--sub); font-size: 14px; }
 .intro-guides p a { color: var(--accent); font-weight: 700; text-decoration: none; }
+
+/* 가입 화면: 이용약관·개인정보처리방침 안내 */
+.terms-note { font-size: 12px; line-height: 18px; color: var(--sub); text-align: center; margin: 12px 0 0; }
+.terms-note a { color: var(--sub); text-decoration: underline; }

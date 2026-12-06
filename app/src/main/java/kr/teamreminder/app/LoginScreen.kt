@@ -195,6 +195,7 @@ private fun LoginPage(onSignUp: () -> Unit, onDone: () -> Unit) {
                 }.padding(horizontal = 8.dp, vertical = 12.dp),
             )
         }
+        TermsNote()
         Spacer(Modifier.height(16.dp))
       }
         // 맨 아래 회원가입
@@ -231,6 +232,27 @@ private fun LoginPage(onSignUp: () -> Unit, onDone: () -> Unit) {
                 }) { Text(if (kept.isNotBlank()) "이 아이디로 로그인" else "확인") }
             },
         )
+    }
+}
+
+/** 가입 안내: 이용약관·개인정보처리방침 (누르면 웹 페이지). 간편 로그인으로 처음 들어와도 가입이라 로그인 화면에도 둔다. */
+@Composable
+private fun TermsNote() {
+    val context = LocalContext.current
+    fun open(page: String) = runCatching {
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://team-reminder-95157.web.app/$page")))
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("가입하면 ", fontSize = 12.sp, color = Ui.Sub)
+        Text("이용약관", fontSize = 12.sp, color = Ui.Sub2, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(Ui.RBadge)).clickable { open("terms.html") }.padding(vertical = 6.dp, horizontal = 2.dp))
+        Text("과 ", fontSize = 12.sp, color = Ui.Sub)
+        Text("개인정보처리방침", fontSize = 12.sp, color = Ui.Sub2, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(Ui.RBadge)).clickable { open("privacy.html") }.padding(vertical = 6.dp, horizontal = 2.dp))
+        Text("에 동의하게 돼요", fontSize = 12.sp, color = Ui.Sub)
     }
 }
 
@@ -306,6 +328,7 @@ private fun SignUpPage(onBack: () -> Unit, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth(), filled = true, arrow = true,
             enabled = !busy && name.isNotBlank() && email.isNotBlank() && password.isNotEmpty(),
         )
+        TermsNote()
         Spacer(Modifier.height(16.dp))
       }
         Text(

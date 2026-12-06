@@ -810,7 +810,10 @@ class MainActivity : ComponentActivity() {
             ErrorText(error)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center) {
                 SmallAction("로그아웃", Ui.Sub2) { onSignOut() }
-                // 개인정보처리방침 (웹과 같은 페이지)
+                // 이용약관·개인정보처리방침 (웹과 같은 페이지)
+                SmallAction("이용약관", Ui.Sub2) {
+                    runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://team-reminder-95157.web.app/terms.html"))) }
+                }
                 SmallAction("개인정보처리방침", Ui.Sub2) {
                     runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://team-reminder-95157.web.app/privacy.html"))) }
                 }

@@ -15,14 +15,14 @@ plugins {
 
 android {
     namespace = "kr.teamreminder.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "kr.teamreminder.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 24
-        versionName = "2.11"
+        targetSdk = 36
+        versionCode = 25
+        versionName = "2.12"
         buildConfigField("String", "SUPABASE_URL", "\"${localProps.getProperty("supabase.url", "")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${localProps.getProperty("supabase.key", "")}\"")
         // 카카오 네이티브 앱 키 (local.properties의 kakao.native). 없으면 카카오 로그인 버튼이 안 보인다

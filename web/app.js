@@ -207,6 +207,12 @@ async function callFn(name, body) {
 // 알림 관련 호출은 실패해도 원래 동작(저장·전송)을 막지 않는다
 const pushFn = (body) => callFn("push", body).catch((e) => console.warn("push", e));
 
+// ───────────── 채팅 신고·차단 (차단 목록은 이 브라우저에만, 내 계정별) ─────────────
+const REPORT_REASONS = ["스팸·광고", "욕설·괴롭힘", "음란·불법 정보", "기타"];
+const blockKey = () => "moa-blocks-" + (S.user?.uid || "");
+const blockedSet = () => new Set(S.user ? ls.get(blockKey(), []) : []);
+const setBlocked = (uid, on) => { const b = blockedSet(); on ? b.add(uid) : b.delete(uid); ls.set(blockKey(), [...b]); };
+
 // ───────────── 내 LMS (이 브라우저에만 저장, 팀원에게 안 보임) ─────────────
 const LMS_KEYS = { on: "moa-lms-on", items: "moa-lms-items", state: "moa-lms-state", last: "moa-lms-last" };
 const OLD_LMS_TOKEN = "moa-lms-token"; // 예전 버전이 브라우저에 저장하던 토큰 (서버 보관으로 옮긴 뒤 지운다)
@@ -840,10 +846,12 @@ function Landing() {
         <button class="google-btn" data-act="google" ${dis}><span class="g">${GOOGLE_SVG}</span>구글</button>
       </div>
       <p class="find">계정을 잊으셨나요? <button data-act="find-id">ID 찾기</button> 또는 <button data-act="reset-pw">비밀번호 찾기</button></p>
+      ${TERMS_NOTE}
     </div>
     <button class="auth-bottom" data-act="to-email">아직 회원이 아니신가요? <b>회원가입 ›</b></button>
   </section>`;
 }
+const TERMS_NOTE = `<p class="terms-note">가입하면 <a href="terms.html" target="_blank" rel="noopener">이용약관</a>과 <a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>에 동의하는 것으로 봐요.</p>`;
 function EmailLogin() {
   return `<section class="auth">
     <div class="auth-body">
@@ -856,6 +864,7 @@ function EmailLogin() {
         ${authField("f-pw", "pw", "password", "비밀번호 (6자 이상)", "new-password")}
         ${S.error ? `<p class="error">${esc(S.error)}</p>` : ""}
         <button class="pill filled arrow wide" type="submit" ${S.busy ? "disabled" : ""}>${S.busy ? "잠시만요…" : "가입하기"}</button>
+        ${TERMS_NOTE}
       </form>
     </div>
     <button class="auth-bottom" data-act="to-landing">이미 계정이 있나요? <b>로그인 ›</b></button>
@@ -1210,6 +1219,7 @@ function Groups(asTab = false) {
     </div>
     ${S.error ? `<p class="error">${esc(S.error)}</p>` : ""}
     <div class="center foot-links"><button class="link sub" data-act="logout">로그아웃</button>
+      <a class="link sub" href="terms.html" target="_blank" rel="noopener">이용약관</a>
       <a class="link sub" href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a>
       <button class="link sub" data-act="ask-delete">회원 탈퇴</button></div>
   </section>`;
@@ -1352,6 +1362,7 @@ function Drawer() {
 
 function Chat() {
   let lastDay = null, lastUid = null;
+  const blocked = blockedSet();
   const rows = S.messages.map((m) => {
     const d = dayOf(m.sentAt), newDay = d !== lastDay, showName = newDay || m.uid !== lastUid;
     lastDay = d; lastUid = m.uid;
@@ -1360,7 +1371,9 @@ function Chat() {
     const mem = S.members[S.chatTeamId]?.[m.uid];
     const who = memberHtml(mem?.name || m.name, mem ? mem.title : (m.title || ""));
     let body;
-    if (m.deleted) body = `<div class="bubble gone">삭제된 메시지예요</div>`;
+    const isBlocked = !mine && !m.deleted && blocked.has(m.uid);
+    if (isBlocked) body = `<div class="bubble gone">차단한 사용자의 메시지예요</div>`;
+    else if (m.deleted) body = `<div class="bubble gone">삭제된 메시지예요</div>`;
     else if (m.fileUrl && safeFile(m.fileUrl)) {
       body = (m.fileMime || "").startsWith("image/")
         ? `<a href="${esc(safeFile(m.fileUrl))}" target="_blank" rel="noopener"><img class="photo" src="${esc(safeFile(m.fileUrl))}" alt="${esc(m.fileName)}" loading="lazy"></a>`
@@ -1368,8 +1381,8 @@ function Chat() {
     } else body = `<div class="bubble ${mine ? "" : "lite"}">${esc(m.text)}</div>`;
     return `${newDay ? `<div class="daydiv"><span class="lite">${fmtDay(d)}</span></div>` : ""}
       <div class="msg ${mine ? "mine" : ""}">${showName && !mine ? `<div class="who">${who}</div>` : ""}
-        <div class="line">${body}<span class="time">${m.editedAt && !m.deleted ? "수정됨 " : ""}${fmtTime(m.sentAt)}</span>${mine && !m.deleted
-          ? `<button class="msg-more" data-act="msg-menu" data-id="${esc(m.id)}" aria-label="메시지 수정·삭제">⋯</button>` : ""}</div></div>`;
+        <div class="line">${body}<span class="time">${m.editedAt && !m.deleted ? "수정됨 " : ""}${fmtTime(m.sentAt)}</span>${!m.deleted
+          ? `<button class="msg-more" data-act="msg-menu" data-id="${esc(m.id)}" aria-label="${mine ? "메시지 수정·삭제" : "메시지 신고·차단"}">⋯</button>` : ""}</div></div>`;
   }).join("");
   const chips = S.teams.length > 1 ? `<div class="chips" style="padding:0 16px 6px">${S.teams.map((g) =>
     `<button class="chip ${g.id === S.chatTeamId ? "on" : "lite"}" data-act="chat-team" data-v="${esc(g.id)}">${esc(g.name)}</button>`).join("")}</div>` : "";
@@ -1448,6 +1461,19 @@ function Dialog() {
   if (S.dialog === "msg") {
     const m = S.messages.find((x) => x.id === S.msgId);
     if (!m) return "";
+    if (m.uid !== S.user.uid) {
+      const mem = S.members[S.chatTeamId]?.[m.uid], name = mem?.name || m.name || "이 사람";
+      if (blockedSet().has(m.uid)) return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
+        <h3>${esc(name)}님 차단 중</h3>
+        <p style="font-size:14px;color:var(--sub);line-height:20px;margin:0">차단을 풀면 이 사람의 메시지가 다시 보여요.</p>
+        <div class="actions"><button data-act="close-dialog">취소</button><button data-act="msg-unblock">차단 풀기</button></div></div></div>`;
+      return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
+        <h3>${esc(name)}님의 메시지</h3>
+        <p style="font-size:14px;color:var(--sub);line-height:20px;margin:0 0 8px">신고하면 운영자가 확인하고 필요하면 조치해요. 신고·차단 사실은 상대에게 알려지지 않아요.</p>
+        <div class="theme-list">${REPORT_REASONS.map((r, i) => `<label class="theme-opt" style="cursor:pointer"><span>${r}</span><input type="radio" name="report-reason" value="${r}" ${i ? "" : "checked"}></label>`).join("")}</div>
+        <div class="actions"><button style="color:var(--danger)" data-act="msg-block">이 사람 차단</button><button data-act="close-dialog">취소</button><button style="color:var(--danger)" data-act="msg-report">신고</button></div>
+      </div></div>`;
+    }
     const isText = !m.fileUrl;
     return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
       <h3>${isText ? "메시지 수정" : "파일 메시지"}</h3>
@@ -1644,6 +1670,22 @@ $app.addEventListener("click", async (ev) => {
       if (!t) { toast("내용을 입력해 주세요."); break; }
       S.dialog = null; render();
       if (m && t !== m.text) updateDoc(doc(db, "teams", S.chatTeamId, "messages", m.id), { text: t, editedAt: Date.now() }).catch((e) => toast(message(e)));
+      break;
+    }
+    case "msg-report": {
+      const m = S.messages.find((x) => x.id === S.msgId);
+      const reason = document.querySelector('input[name="report-reason"]:checked')?.value || REPORT_REASONS[0];
+      S.dialog = null; render();
+      if (m) addDoc(collection(db, "reports"), {
+        reporterUid: S.user.uid, teamId: S.chatTeamId, messageId: m.id, targetUid: m.uid, reason,
+        text: (m.text || "").slice(0, 2000), fileUrl: m.fileUrl || "", at: Date.now(),
+      }).then(() => toast("신고했어요. 그만 보려면 차단할 수 있어요")).catch((e) => toast(message(e)));
+      break;
+    }
+    case "msg-block": case "msg-unblock": {
+      const m = S.messages.find((x) => x.id === S.msgId), on = act === "msg-block";
+      if (m) setBlocked(m.uid, on);
+      S.dialog = null; render(); toast(on ? "차단했어요. 이 사람의 메시지가 가려져요" : "차단을 풀었어요");
       break;
     }
     case "msg-delete": {
