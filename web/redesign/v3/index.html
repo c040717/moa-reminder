@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>모아 — 일정은 모아가 챙길게요</title>
+  <meta name="description" content="개인 일정, 팀 공지, LMS 과제·강의 마감을 한곳에. 안드로이드와 아이폰·PC 웹에서 모아를 시작하세요.">
+  <link rel="icon" href="../../icon-192.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">본문 바로가기</a>
+
+  <header class="site-header">
+    <nav class="wrap nav" aria-label="사이트 메뉴">
+      <a class="brand" href="#top"><img src="../../icon-192.png" width="30" height="30" alt="">모아</a>
+      <div class="nav-links">
+        <a href="#features">모아 특징</a>
+        <a href="#screens">모아 화면</a>
+        <a href="#start">시작하기</a>
+        <a href="#log">업데이트</a>
+      </div>
+      <a class="pill-dark" href="https://team-reminder-95157.web.app/">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20c1.5-3.6 4.4-5.4 8-5.4s6.5 1.8 8 5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        웹에서 시작
+      </a>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- 히어로: 사진 + 사선 + 폰 -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-photo" aria-hidden="true">
+        <img src="../assets/photo-team-cafe.jpg" width="1600" height="900" alt="" fetchpriority="high">
+      </div>
+      <div class="wrap hero-grid">
+        <div class="hero-phone-wrap">
+          <div class="phone hero-phone" data-crossfade>
+            <div class="phone-screen">
+              <img class="is-on" src="../../img/moa-ui/home.png" width="412" height="892" alt="오늘과 내일 마감을 먼저 보여 주는 모아 홈 화면">
+              <img src="../../img/moa-ui/team-notice.png" width="412" height="892" alt="팀원 4명 중 3명 완료가 보이는 팀 공지 화면" loading="lazy">
+              <img src="../../img/moa-ui/lms-home.png" width="412" height="892" alt="LMS 과제와 강의 마감이 과목명과 함께 표시된 홈 화면" loading="lazy">
+            </div>
+          </div>
+        </div>
+        <div class="hero-copy">
+          <p class="hero-kicker"><b>모아</b><span>대학생의 일정 관리 앱</span></p>
+          <h1 id="hero-title"><strong>일정은 모아가</strong> <span>챙길게요.</span></h1>
+          <p class="hero-desc">개인 일정, 팀플 공지, 과제 마감까지.<br>흩어진 일정을 한곳에서 확인하세요.</p>
+          <div class="hero-actions">
+            <a class="btn btn-grad" data-android-download href="https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site?action=download&amp;p=android">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              안드로이드 다운로드
+            </a>
+            <a class="btn btn-line" href="https://team-reminder-95157.web.app/">웹에서 시작</a>
+          </div>
+          <p class="hero-meta">안드로이드 2.11 · 아이폰과 PC는 웹 앱으로 <a href="#iphone">아이폰에서 사용하기</a></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 모아 특징 -->
+    <section class="features section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 class="spaced-title reveal" id="features-title">모아 특징</h2>
+        <div class="feature-cards">
+          <article class="feature-card reveal">
+            <span class="badge" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="44" height="44"><path d="M9 20h6l14-8v24l-14-8H9a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2Z" fill="#e6edff" stroke="#234dce" stroke-width="2.4" stroke-linejoin="round"/><path d="m13 28 2 9h4l-1.6-8" fill="none" stroke="#234dce" stroke-width="2.4" stroke-linejoin="round"/><circle cx="37" cy="33" r="8" fill="#16b8a6"/><path d="m33.5 33 2.4 2.4 4.6-4.8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <h3>팀 공지와 팀원 확인</h3>
+            <p>팀에 공유한 일정을 열면 4명 중 3명 완료처럼 누가 끝냈고 누가 아직인지 바로 보여요.</p>
+          </article>
+          <article class="feature-card reveal">
+            <span class="badge" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="44" height="44"><path d="M4 18 24 9l20 9-20 9Z" fill="#e6edff" stroke="#234dce" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 22v8c3 3 7 4.5 12 4.5" fill="none" stroke="#234dce" stroke-width="2.4" stroke-linecap="round"/><path d="M40 20v9" stroke="#234dce" stroke-width="2.4" stroke-linecap="round"/><circle cx="35" cy="35" r="9" fill="#16b8a6"/><path d="M35 30.5V35l3 2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <h3>LMS·대외활동 마감</h3>
+            <p>지원되는 학교 LMS를 연결하고 관심 있는 대외활동을 찾아보세요. 과제 마감과 지원 일정을 내 목록에서 함께 볼 수 있어요.</p>
+          </article>
+          <article class="feature-card reveal">
+            <span class="badge" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="44" height="44"><path d="M8 10h24a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H18l-7 6v-6H8a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4Z" fill="#e6edff" stroke="#234dce" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 18h16M12 23h10" stroke="#234dce" stroke-width="2.4" stroke-linecap="round"/><path d="M28 30h7l2 2.5h7V43H28Z" fill="#16b8a6" stroke="#16b8a6" stroke-width="2" stroke-linejoin="round"/><path d="M31 37h10" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
+            </span>
+            <h3>그룹 채팅과 서랍</h3>
+            <p>팀플, 동아리, 알바 그룹마다 채팅이 따로 있어요. 주고받은 사진, 파일, 링크는 채팅방 서랍에서 다시 찾으세요.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 모아 화면 캐러셀 -->
+    <section class="screens section" id="screens" aria-labelledby="screens-title">
+      <div class="wrap screens-head">
+        <h2 class="spaced-title reveal" id="screens-title">모아 화면</h2>
+        <div class="screens-sub" aria-live="polite">
+          <h3 data-sub-title>내 일정</h3>
+          <p data-sub-desc>오늘과 내일 마감을 먼저 보여 줘요. 그 아래에서 이번 주 일정을 날짜별로 확인할 수 있어요.</p>
+        </div>
+        <div class="dots" role="group" aria-label="화면 선택" data-dots></div>
+      </div>
+
+      <div class="carousel" data-carousel>
+        <button class="arrow arrow-prev" type="button" aria-label="이전 화면" data-prev>
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="stage" tabindex="0" role="region" aria-roledescription="캐러셀" aria-label="모아 앱 화면. 왼쪽·오른쪽 방향키로 넘겨 보세요." data-stage>
+          <figure class="shot" data-name="내 일정" data-desc="오늘과 내일 마감을 먼저 보여 줘요. 그 아래에서 이번 주 일정을 날짜별로 확인할 수 있어요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>오늘 마감부터<br>먼저 보여요</strong><span>이번 주 일정은 날짜별로</span></div></figcaption>
+              <img src="../../img/moa-ui/home.png" width="412" height="892" alt="오늘과 내일 마감 요약, 주간 일정 목록이 있는 홈 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="월간 달력" data-desc="일정이 있는 날은 달력에서 바로 찾아볼 수 있어요. 날짜를 누르면 그날 할 일이 아래에 표시돼요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>한 달 계획을<br>달력으로</strong><span>날짜를 누르면 그날 할 일이</span></div></figcaption>
+              <img src="../../img/moa-ui/calendar.png" width="412" height="892" alt="날짜별 일정이 달력 아래에 나오는 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="일정 추가" data-desc="제목과 마감 시간을 적고 카테고리를 고르세요. 지금 남겨 둔 메모도 일정과 함께 볼 수 있어요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>떠오른 할 일을<br>바로 적어요</strong><span>마감 시간과 카테고리까지</span></div></figcaption>
+              <img src="../../img/moa-ui/add-task.png" width="412" height="892" alt="카테고리와 마감 시간을 선택하는 새 일정 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="팀 공지와 팀원 확인" data-desc="팀에 공유한 일정을 열면 4명 중 3명 완료처럼 누가 끝냈고 누가 아직인지 바로 보여요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>누가 끝냈는지<br>한눈에</strong><span>4명 중 3명 완료</span></div></figcaption>
+              <img src="../../img/moa-ui/team-notice.png" width="412" height="892" alt="팀 공지 상세 화면. 팀원 4명 중 3명 완료와 사람별 완료 여부가 보인다" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="그룹 채팅" data-desc="팀원과 이야기를 나누고 참고 사진이나 파일을 바로 보내세요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>그룹마다<br>따로 있는 채팅</strong><span>사진과 파일도 바로</span></div></figcaption>
+              <img src="../../img/moa-ui/chat.png" width="412" height="892" alt="대화와 파일 첨부가 있는 그룹 채팅 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="채팅방 서랍" data-desc="채팅에서 주고받은 사진, 파일, 링크를 종류별로 찾아볼 수 있어요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>회의 자료는<br>서랍에서</strong><span>사진 · 파일 · 링크별로</span></div></figcaption>
+              <img src="../../img/moa-ui/chat-files.png" width="412" height="892" alt="채팅방 서랍에서 파일만 모아 보는 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="LMS 마감 가져오기" data-desc="과제와 강의 영상 마감이 과목명과 함께 표시돼요. 가져온 일정은 나만 볼 수 있어요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>과제·강의 마감을<br>과목명과 함께</strong><span>가져온 일정은 나만 봐요</span></div></figcaption>
+              <img src="../../img/moa-ui/lms-home.png" width="412" height="892" alt="모아 홈에서 LMS 배지와 과목명, 과제와 강의의 마감 시간이 표시된 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="대외활동 공고" data-desc="공모전, 서포터즈 등 관심 분야별로 모집 공고와 남은 기간을 살펴보고, 참여하고 싶은 활동의 마감일을 내 일정에 추가해 두세요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>관심 공고를<br>내 일정에</strong><span>공모전 · 서포터즈 등</span></div></figcaption>
+              <img src="../../img/moa-ui/activities.png" width="412" height="892" alt="관심 분야와 모집 마감이 보이는 대외활동 화면" loading="lazy">
+            </div>
+          </figure>
+          <figure class="shot" data-name="다크 모드" data-desc="그룹 → 설정 → 화면 모드에서 라이트나 다크를 고를 수 있어요. 기기 설정에 따라 자동으로 바뀌게 할 수도 있어요.">
+            <div class="shot-frame">
+              <figcaption class="shot-cap"><div><strong>밤에는<br>다크 모드로</strong><span>그룹 → 설정 → 화면 모드</span></div></figcaption>
+              <img src="../../img/moa-ui/home-dark.png" width="412" height="892" alt="어두운 배경으로 표시된 모아 주간 일정" loading="lazy">
+            </div>
+          </figure>
+        </div>
+        <button class="arrow arrow-next" type="button" aria-label="다음 화면" data-next>
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- 시작하기: 네이비 블록 + 흰 패널 -->
+    <section class="start" id="start" aria-labelledby="start-title">
+      <div class="start-navy" aria-hidden="true">
+        <span class="circle c-green"></span>
+        <span class="circle c-purple"></span>
+        <span class="circle c-dot"></span>
+        <span class="circle c-ring"></span>
+      </div>
+      <div class="wrap start-grid">
+        <div class="start-copy reveal">
+          <p class="start-kicker"><b>모아</b> 설치 안내</p>
+          <h2 id="start-title">모아 시작하기</h2>
+          <p class="start-desc">안드로이드는 앱으로, 아이폰과 PC는 웹 앱으로. <br>같은 계정으로 로그인하면 일정이 그대로 이어져요.</p>
+          <a class="btn btn-ghost" href="https://team-reminder-95157.web.app/">웹 앱 열기</a>
+          <svg class="cluster" viewBox="0 0 300 240" aria-hidden="true">
+            <circle cx="150" cy="128" r="88" fill="none" stroke="#5d64b8" stroke-width="2" stroke-dasharray="2 9" stroke-linecap="round"/>
+            <g class="float-a">
+              <rect x="150" y="18" width="128" height="62" rx="20" fill="#7a5cff"/>
+              <path d="M178 80l-8 18 22-18Z" fill="#7a5cff"/>
+              <path d="M176 38v22l17-11Z" fill="#ffd166"/>
+              <path d="M204 42h52M204 56h36" stroke="#d9d0ff" stroke-width="6" stroke-linecap="round"/>
+            </g>
+            <g class="float-b">
+              <rect x="86" y="108" width="80" height="56" rx="10" fill="none" stroke="#2fd3b5" stroke-width="5"/>
+              <path d="m89 112 37 28 37-28" fill="none" stroke="#2fd3b5" stroke-width="5" stroke-linejoin="round"/>
+              <path d="M178 128h22M178 144h14" stroke="#2fd3b5" stroke-width="5" stroke-linecap="round"/>
+            </g>
+            <g class="sparkle" transform="translate(58 196)">
+              <path d="M0-20v10M0 10v10M-20 0h10M10 0h10M-14-14l7 7M7 7l7 7M14-14l-7 7M-7 7l-7 7" stroke-width="4" stroke-linecap="round">
+              </path>
+            </g>
+          </svg>
+        </div>
+
+        <div class="start-panel reveal">
+          <article class="step" id="android">
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28"><rect x="9" y="3" width="14" height="26" rx="3" fill="none" stroke="#1d2152" stroke-width="2"/><path d="M16 9v9m0 0-3.5-3.5M16 18l3.5-3.5" fill="none" stroke="#1d2152" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 25h4" stroke="#1d2152" stroke-width="2" stroke-linecap="round"/></svg>
+              <i></i>
+            </span>
+            <div>
+              <h3>안드로이드 APK</h3>
+              <p>다운로드한 APK 파일을 열어 설치하세요.</p>
+              <p class="step-meta">버전 2.11 · 약 21 MB · Android 8.0 이상</p>
+              <a class="step-link" data-android-download href="https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site?action=download&amp;p=android">APK 다운로드 <span aria-hidden="true">→</span></a>
+            </div>
+          </article>
+          <article class="step" id="iphone">
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28"><rect x="9" y="3" width="14" height="26" rx="3" fill="none" stroke="#1d2152" stroke-width="2"/><rect x="12.5" y="8" width="7" height="7" rx="2" fill="none" stroke="#1d2152" stroke-width="2"/><path d="M16 18.5v5M13.5 21h5" stroke="#1d2152" stroke-width="2" stroke-linecap="round"/></svg>
+              <i></i>
+            </span>
+            <div>
+              <h3>아이폰 홈 화면 추가</h3>
+              <ol>
+                <li>Safari에서 모아 웹 앱을 열어요.</li>
+                <li><strong>공유 → 홈 화면에 추가</strong>를 눌러요.</li>
+                <li>홈 화면에서 모아를 연 뒤 그룹 화면에서 <strong>알림 켜기</strong>를 눌러 권한을 허용해요.</li>
+              </ol>
+              <p class="step-meta">웹 알림은 iOS 16.4 이상에서 지원돼요.</p>
+              <a class="step-link" href="https://team-reminder-95157.web.app/">모아 웹 앱 열기 <span aria-hidden="true">→</span></a>
+            </div>
+          </article>
+          <article class="step" id="desktop">
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28"><rect x="4" y="6" width="24" height="16" rx="2.5" fill="none" stroke="#1d2152" stroke-width="2"/><path d="M12 27h8M16 22v5" stroke="#1d2152" stroke-width="2" stroke-linecap="round"/></svg>
+              <i></i>
+            </span>
+            <div>
+              <h3>PC 웹</h3>
+              <p>웹에서 바로 열고, 같은 계정으로 로그인해 개인 일정과 팀 공지를 확인하세요.</p>
+              <a class="step-link" href="https://team-reminder-95157.web.app/">웹 앱 열기 <span aria-hidden="true">→</span></a>
+            </div>
+          </article>
+          <article class="step">
+            <span class="step-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28"><circle cx="12" cy="11" r="4.5" fill="none" stroke="#1d2152" stroke-width="2"/><path d="M4 26c1.2-4.5 4.2-7 8-7s6.8 2.5 8 7" fill="none" stroke="#1d2152" stroke-width="2" stroke-linecap="round"/><path d="M24 10v8M20 14h8" stroke="#1d2152" stroke-width="2" stroke-linecap="round"/></svg>
+              <i></i>
+            </span>
+            <div>
+              <h3>초대 코드로 그룹 참여</h3>
+              <p>그룹 리더에게 받은 초대 코드 6자리를 입력하면 팀플·동아리·알바·스터디 그룹에 들어갈 수 있어요.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 업데이트 -->
+    <section class="log section" id="log" aria-labelledby="log-title">
+      <div class="wrap log-grid">
+        <div class="log-head reveal">
+          <p class="log-kicker">업데이트</p>
+          <h2 id="log-title">모아 2.11</h2>
+        </div>
+        <div class="log-body reveal">
+          <div class="log-latest">
+            <span class="ver-chip">2.11</span>
+            <div>
+              <h3>대외활동 탭이 더 빨리 열려요.</h3>
+              <p>공고 목록을 서버에 미리 받아 두어서, 사람이 많을 때도 바로 열려요. 채팅 첨부파일은 로그인한 그룹 멤버만 올릴 수 있어요.</p>
+            </div>
+          </div>
+          <details class="history">
+            <summary>
+              <span>이전 업데이트</span>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </summary>
+            <dl>
+              <div><dt>2.10</dt><dd>채팅 첨부파일 보안 강화</dd></div>
+              <div><dt>2.9</dt><dd>팀 공지에서 팀원별 완료 확인</dd></div>
+              <div><dt>2.8</dt><dd>채팅 메시지 수정·삭제</dd></div>
+              <div><dt>2.7</dt><dd>그룹 접근 권한 및 초대 보안 개선</dd></div>
+              <div><dt>2.6</dt><dd>안드로이드 잠금화면 할 일 카드와 홈 위젯</dd></div>
+              <div><dt>2.5</dt><dd>Pretendard 글꼴을 적용하고 화면 디자인 정리</dd></div>
+              <div><dt>2.4</dt><dd>자동 로그인과 아이디 저장 설정</dd></div>
+              <div><dt>2.3</dt><dd>요금제 비교 화면 추가</dd></div>
+              <div><dt>2.2</dt><dd>관심 분야별 대외활동 알림 추가</dd></div>
+              <div><dt>2.1</dt><dd>대외활동 탭 추가</dd></div>
+              <div><dt>2.0</dt><dd>오늘·내일·이번 주 일정이 보이는 새 홈 화면</dd></div>
+              <div><dt>1.9</dt><dd>앱 아이콘 변경</dd></div>
+              <div><dt>1.8</dt><dd>회원 탈퇴 기능 추가</dd></div>
+              <div><dt>1.7</dt><dd>아이폰 웹 앱 LMS 연결과 웹 알림 지원</dd></div>
+              <div><dt>1.6</dt><dd>LMS 강의 영상 마감과 과목명 표시</dd></div>
+              <div><dt>1.5</dt><dd>그룹별 이름과 직책 설정</dd></div>
+            </dl>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <nav class="footer-links" aria-label="하단 메뉴">
+        <a href="https://team-reminder-95157.web.app/">웹 앱</a>
+        <a href="https://team-reminder-95157.web.app/guide/">일정 가이드</a>
+        <a href="https://team-reminder-95157.web.app/about.html">서비스 소개·문의</a>
+        <a href="https://team-reminder-95157.web.app/terms.html">이용약관</a>
+        <a href="https://team-reminder-95157.web.app/privacy.html"><strong>개인정보처리방침</strong></a>
+        <a href="https://team-reminder-95157.web.app/privacy.html#delete">계정 삭제</a>
+      </nav>
+      <div class="footer-icons">
+        <a href="https://team-reminder-95157.web.app/" aria-label="모아 웹 앱">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </a>
+        <a href="https://team-reminder-95157.web.app/guide/" aria-label="일정 가이드">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 5.5C6.5 4 9.5 4 12 6c2.5-2 5.5-2 8-.5V19c-2.5-1.5-5.5-1.5-8 .5-2.5-2-5.5-2-8-.5Z M12 6v13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </a>
+        <a href="https://team-reminder-95157.web.app/about.html" aria-label="서비스 소개·문의">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m4 7 8 6 8-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        </a>
+      </div>
+      <p class="copy">© 2026 모아</p>
+    </div>
+  </footer>
+</body>
+</html>

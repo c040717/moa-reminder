@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>모아 다운로드 페이지 리디자인 — 5가지 시안</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif; background: #f3f5fa; color: #14182b; padding: 48px 24px 80px; }
+    header { max-width: 1240px; margin: 0 auto 36px; }
+    h1 { font-size: clamp(26px, 4vw, 40px); letter-spacing: -.02em; }
+    header p { margin-top: 10px; color: #586079; line-height: 1.6; }
+    ul { list-style: none; padding: 0; max-width: 1240px; margin: 0 auto; display: grid; gap: 28px; }
+    li { background: #fff; border-radius: 22px; padding: 22px; box-shadow: 0 10px 30px rgba(20, 30, 70, .06); display: grid; grid-template-columns: 1fr 200px; gap: 22px; align-items: start; }
+    .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+    .meta b { font-size: 22px; }
+    .meta span { color: #586079; font-size: 15px; }
+    .meta a { margin-left: auto; background: #234dce; color: #fff; text-decoration: none; font-weight: 700; padding: 10px 18px; border-radius: 999px; font-size: 14px; }
+    .meta a:focus-visible, .meta a:hover { background: #173caa; outline: 3px solid #b9c9ff; }
+    .frame { position: relative; overflow: hidden; border-radius: 14px; border: 1px solid #e3e7f1; background: #fff; }
+    .desk { aspect-ratio: 1280 / 760; }
+    .desk iframe { width: 1280px; height: 760px; transform: scale(var(--s)); transform-origin: 0 0; }
+    .mob { width: 200px; aspect-ratio: 375 / 760; }
+    .mob iframe { width: 375px; height: 760px; transform: scale(calc(200 / 375)); transform-origin: 0 0; }
+    iframe { border: 0; position: absolute; inset: 0; pointer-events: none; }
+    .desk { --s: .72; }
+    .desk { width: calc(1280px * var(--s)); max-width: 100%; }
+    @media (max-width: 1240px) { .desk { --s: .55; } }
+    @media (max-width: 1000px) { .desk { --s: .38; } }
+    @media (max-width: 760px) { li { grid-template-columns: 1fr; } .desk { display: none; } .mob { margin: 0 auto; } .meta a { margin-left: 0; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>모아 다운로드 페이지 · 리디자인 5안</h1>
+    <p>각 시안은 같은 내용(기능·설치 방법·업데이트 기록)을 서로 다른 레퍼런스 스타일로 만든 것입니다. 왼쪽은 PC(1280px), 오른쪽은 모바일(375px) 첫 화면이에요. "열어 보기"로 전체 페이지를 확인하세요.</p>
+  </header>
+  <ul>
+    <li>
+      <div class="meta"><b>v1 · 마스코트형</b><span>픽케어 참고 — 큰 MOA 워드마크, 3D 마스코트, 기울어진 단계 카드, 물결 섹션</span><a href="v1/">열어 보기</a></div>
+      <div class="frame desk"><iframe src="v1/" title="v1 PC 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="frame mob"><iframe src="v1/" title="v1 모바일 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+    </li>
+    <li>
+      <div class="meta"><b>v2 · 에디토리얼형</b><span>SK 레코픽 참고 — 폰 행렬, 검색 타이핑 데모, 사례 캐러셀, 마키</span><a href="v2/">열어 보기</a></div>
+      <div class="frame desk"><iframe src="v2/" title="v2 PC 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="frame mob"><iframe src="v2/" title="v2 모바일 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+    </li>
+    <li>
+      <div class="meta"><b>v3 · 비즈니스형</b><span>RCS Biz Center 참고 — 사선 사진 히어로, 기능 카드 3개, 가운데 강조 화면 캐러셀</span><a href="v3/">열어 보기</a></div>
+      <div class="frame desk"><iframe src="v3/" title="v3 PC 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="frame mob"><iframe src="v3/" title="v3 모바일 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+    </li>
+    <li>
+      <div class="meta"><b>v4 · 다크 브랜드형</b><span>우리가잇다 참고 — 다크 테마, 그룹 컬러 카드, 선 그리기, 탭 쇼케이스, 계단 그래픽</span><a href="v4/">열어 보기</a></div>
+      <div class="frame desk"><iframe src="v4/" title="v4 PC 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="frame mob"><iframe src="v4/" title="v4 모바일 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+    </li>
+    <li>
+      <div class="meta"><b>v5 · 플랫폼형</b><span>안드로이드 참고 — 볼드한 블루 히어로, 흩어진 기기와 도형, 에디토리얼 카드, 기기 라인업</span><a href="v5/">열어 보기</a></div>
+      <div class="frame desk"><iframe src="v5/" title="v5 PC 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+      <div class="frame mob"><iframe src="v5/" title="v5 모바일 미리보기" loading="lazy" tabindex="-1"></iframe></div>
+    </li>
+  </ul>
+</body>
+</html>

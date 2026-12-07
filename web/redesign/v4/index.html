@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121318">
+  <title>모아 — 일정은 모아가 챙길게요</title>
+  <meta name="description" content="개인 일정, 팀 공지, LMS 과제·강의 마감을 한곳에. 안드로이드와 아이폰·PC 웹에서 모아를 시작하세요.">
+  <link rel="icon" href="../../icon-192.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">본문 바로가기</a>
+
+  <!-- ───────── 헤더 ───────── -->
+  <header class="site-header" data-header>
+    <nav class="wrap nav" aria-label="사이트 메뉴">
+      <a class="brand" href="#top"><img src="../../icon-192.png" width="30" height="30" alt="">모아</a>
+      <div class="nav-links" id="nav-links">
+        <a href="#groups">서비스 소개</a>
+        <a href="#reasons">주요 기능</a>
+        <a href="#install">시작 방법</a>
+        <a href="#log">업데이트</a>
+        <a class="nav-web-mobile" href="https://team-reminder-95157.web.app/">웹에서 시작</a>
+      </div>
+      <div class="nav-actions">
+        <a class="nav-web" href="https://team-reminder-95157.web.app/">웹에서 시작</a>
+        <a class="btn btn-violet btn-sm" data-android-download href="https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site?action=download&amp;p=android">안드로이드 다운로드</a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav-links" data-menu-toggle>
+          <span class="sr-only">메뉴 열기</span><span class="menu-bars" aria-hidden="true"></span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+
+    <!-- ───────── 히어로 ───────── -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-bg" aria-hidden="true">
+        <img src="../assets/photo-library.jpg" width="900" height="1200" alt="" fetchpriority="high">
+        <!-- 배경 영상 자리(선택): <video autoplay muted loop playsinline poster="../assets/photo-library.jpg"><source src="../assets/hero-loop.mp4" type="video/mp4"></video> -->
+      </div>
+      <div class="wrap hero-layout">
+        <div class="hero-copy">
+          <p class="hero-lead hero-in">개인 일정부터 팀 공지, 과제 마감까지<br>일정은 모아가 챙길게요.</p>
+          <h1 id="hero-title" class="hero-title hero-in">모아</h1>
+          <div class="hero-actions hero-in">
+            <a class="btn btn-white btn-pill" data-android-download href="https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site?action=download&amp;p=android">
+              안드로이드 다운로드
+              <svg class="arrow" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="btn btn-outline btn-pill" href="https://team-reminder-95157.web.app/">웹 앱 열기</a>
+          </div>
+          <p class="hero-meta hero-in">안드로이드 2.11 · 아이폰과 PC는 <a href="#iphone">웹 앱으로</a></p>
+        </div>
+        <div class="hero-art" aria-hidden="false">
+          <div class="hero-phones">
+            <div class="phone hero-phone hero-phone-a">
+              <img src="../../img/moa-ui/home.png" width="412" height="892" alt="오늘과 내일 마감을 먼저 보여 주는 모아 홈 화면">
+            </div>
+            <div class="phone hero-phone hero-phone-b">
+              <img src="../../img/moa-ui/team-notice.png" width="412" height="892" alt="팀원 4명 중 3명 완료가 표시된 팀 공지 화면">
+            </div>
+          </div>
+        </div>
+      </div>
+      <a class="scroll-cue" href="#groups" aria-label="아래로 스크롤">
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+    </section>
+
+    <!-- ───────── 그룹 카드 ───────── -->
+    <section class="groups" id="groups" aria-labelledby="groups-title">
+      <div class="wrap groups-intro">
+        <h2 id="groups-title" class="reveal">대학생의<br><span class="grad">그룹마다 따로</span> 챙기는<br>일정 앱 ‘모아’</h2>
+        <p class="reveal">팀플, 동아리, 알바 그룹마다 공지와 채팅이 따로 있어요. 팀에 알려야 할 일정은 공지로 올리고, 자료는 채팅방 서랍에서 다시 찾으세요.</p>
+      </div>
+
+      <ul class="group-row group-row-top" role="list">
+        <li class="gcard c-blue reveal">
+          <p class="gcard-label">팀플</p><p class="gcard-sub">공지와 팀원 확인</p>
+          <div class="phone gcard-phone"><img src="../../img/moa-ui/team-notice.png" width="412" height="892" alt="팀 공지에서 팀원별 완료 여부를 보는 화면" loading="lazy"></div>
+        </li>
+        <li class="gcard c-violet reveal">
+          <p class="gcard-label">동아리</p><p class="gcard-sub">그룹 채팅</p>
+          <div class="phone gcard-phone"><img src="../../img/moa-ui/chat.png" width="412" height="892" alt="대화와 파일 첨부가 있는 그룹 채팅 화면" loading="lazy"></div>
+        </li>
+        <li class="gcard c-indigo reveal">
+          <p class="gcard-label">알바</p><p class="gcard-sub">이번 주 일정</p>
+          <div class="phone gcard-phone"><img src="../../img/moa-ui/home.png" width="412" height="892" alt="오늘과 내일 마감, 주간 일정이 있는 홈 화면" loading="lazy"></div>
+        </li>
+        <li class="gcard gcard-light c-yellow reveal">
+          <p class="gcard-label">스터디</p><p class="gcard-sub">월간 달력</p>
+          <div class="phone gcard-phone"><img src="../../img/moa-ui/calendar.png" width="412" height="892" alt="날짜별 일정이 달력 아래에 나오는 화면" loading="lazy"></div>
+        </li>
+      </ul>
+
+      <div class="group-marquee" aria-label="그 밖의 그룹 종류">
+        <ul class="group-track" role="list">
+          <li class="gcard c-green">
+            <p class="gcard-label">학회</p><p class="gcard-sub">채팅방 서랍</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/chat-files.png" width="412" height="892" alt="채팅방 서랍에서 파일만 모아 보는 화면" loading="lazy"></div>
+          </li>
+          <li class="gcard c-dark">
+            <p class="gcard-label">공모전 팀</p><p class="gcard-sub">대외활동 공고</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/activities.png" width="412" height="892" alt="관심 분야와 모집 마감이 보이는 대외활동 화면" loading="lazy"></div>
+          </li>
+          <li class="gcard c-navy">
+            <p class="gcard-label">과제 조</p><p class="gcard-sub">LMS 마감</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/lms-home.png" width="412" height="892" alt="LMS 과제와 강의 마감이 표시된 홈 화면" loading="lazy"></div>
+          </li>
+          <li class="gcard c-teal">
+            <p class="gcard-label">프로젝트</p><p class="gcard-sub">일정 추가</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/add-task.png" width="412" height="892" alt="카테고리와 마감 시간을 고르는 새 일정 화면" loading="lazy"></div>
+          </li>
+          <!-- 끊김 없이 흐르도록 한 번 더 (스크린 리더에서는 숨김) -->
+          <li class="gcard c-green" aria-hidden="true">
+            <p class="gcard-label">학회</p><p class="gcard-sub">채팅방 서랍</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/chat-files.png" width="412" height="892" alt="" loading="lazy"></div>
+          </li>
+          <li class="gcard c-dark" aria-hidden="true">
+            <p class="gcard-label">공모전 팀</p><p class="gcard-sub">대외활동 공고</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/activities.png" width="412" height="892" alt="" loading="lazy"></div>
+          </li>
+          <li class="gcard c-navy" aria-hidden="true">
+            <p class="gcard-label">과제 조</p><p class="gcard-sub">LMS 마감</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/lms-home.png" width="412" height="892" alt="" loading="lazy"></div>
+          </li>
+          <li class="gcard c-teal" aria-hidden="true">
+            <p class="gcard-label">프로젝트</p><p class="gcard-sub">일정 추가</p>
+            <div class="phone gcard-phone"><img src="../../img/moa-ui/add-task.png" width="412" height="892" alt="" loading="lazy"></div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ───────── 큰 문장 ───────── -->
+    <section class="statement" aria-labelledby="statement-title">
+      <div class="wrap statement-layout">
+        <div>
+          <p class="statement-kicker reveal">일정 관리를</p>
+          <h2 id="statement-title" class="reveal">쉽고, 간편하게!</h2>
+          <p class="statement-body reveal">지금 떠오른 할 일부터 한 달 계획까지. <br>날짜와 마감 시간을 적어 두면 <br><span class="chip">목록과 달력</span> 에서 다시 확인할 수 있어요.</p>
+        </div>
+        <div class="statement-art reveal" aria-hidden="true">
+          <div class="phone statement-phone"><img src="../../img/moa-ui/add-task.png" width="412" height="892" alt="" loading="lazy"></div>
+          <div class="phone statement-phone statement-phone-back"><img src="../../img/moa-ui/calendar.png" width="412" height="892" alt="" loading="lazy"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── 잇기 (밝은 구간) ───────── -->
+    <section class="light connect" aria-labelledby="connect-title">
+      <div class="wrap center">
+        <p class="eyebrow-dark reveal">나, 팀원, 리더가 같은 일정을 보는 앱</p>
+        <h2 id="connect-title" class="reveal">흩어진 일정을 ‘<span class="grad-deep">모아</span>’, 함께 ‘<span class="grad-deep">보다</span>’</h2>
+      </div>
+      <div class="connect-stage" data-connect>
+        <svg class="connect-line" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="lineGrad" x1="0" y1="0" x2="1200" y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#ffc531"/>
+              <stop offset=".36" stop-color="#ffb21e"/>
+              <stop offset=".5" stop-color="#19c37d"/>
+              <stop offset=".64" stop-color="#2f6bff"/>
+              <stop offset="1" stop-color="#4f46ff"/>
+            </linearGradient>
+          </defs>
+          <path pathLength="1" d="M -20 270 C 120 270 220 160 290 160 L 430 160 L 446 160 C 512 160 514 64 480 64 C 446 64 448 160 514 160 L 530 160 L 670 160 L 686 160 C 752 160 754 64 720 64 C 686 64 688 160 754 160 L 770 160 L 910 160 C 1000 160 1090 110 1220 70" fill="none" stroke="url(#lineGrad)" stroke-width="4" stroke-linecap="round"/>
+        </svg>
+        <figure class="node node-1">
+          <div class="node-img"><img src="../assets/photo-campus-phone.jpg" width="800" height="600" alt="캠퍼스에서 폰을 보는 대학생" loading="lazy"></div>
+          <figcaption>나</figcaption>
+        </figure>
+        <figure class="node node-2">
+          <div class="node-img"><img src="../assets/photo-hands-phone.jpg" width="800" height="600" alt="책상 위에서 폰을 든 손" loading="lazy"></div>
+          <figcaption>팀원</figcaption>
+        </figure>
+        <figure class="node node-3">
+          <div class="node-img"><img src="../assets/photo-team-cafe.jpg" width="1600" height="900" alt="카페에서 노트북과 폰으로 팀플하는 대학생들" loading="lazy"></div>
+          <figcaption>리더</figcaption>
+        </figure>
+      </div>
+      <div class="wrap center">
+        <p class="connect-text reveal">내 일정과 LMS 마감은 내 목록에, 팀에 공유한 일정은 팀원 모두에게. <br>리더는 공지를 열어 누가 끝냈고 누가 아직인지 바로 확인해요.</p>
+      </div>
+    </section>
+
+    <!-- ───────── 단계 카드 + 장점 카드 ───────── -->
+    <section class="light steps" aria-labelledby="steps-title">
+      <div class="wrap">
+        <h2 id="steps-title" class="center reveal">공지 한 번으로 <span class="grad-deep">모두의 일정에</span></h2>
+        <ol class="step-list" role="list">
+          <li class="step reveal">
+            <div class="step-photo">
+              <img src="../assets/photo-team-cafe.jpg" width="1600" height="900" alt="" loading="lazy">
+              <span class="step-tag">리더</span>
+            </div>
+            <div class="step-body">
+              <p class="step-num">Step 01.</p>
+              <h3>팀 공지로<br>일정을 올려요</h3>
+            </div>
+          </li>
+          <li class="step reveal">
+            <div class="step-photo">
+              <img src="../assets/photo-campus-phone.jpg" width="800" height="600" alt="" loading="lazy">
+              <span class="step-tag">팀원</span>
+            </div>
+            <div class="step-body">
+              <p class="step-num">Step 02.</p>
+              <h3>팀원 모두에게<br>같은 일정이 보여요</h3>
+            </div>
+          </li>
+          <li class="step reveal">
+            <div class="step-photo">
+              <img src="../assets/photo-hands-phone.jpg" width="800" height="600" alt="" loading="lazy">
+              <span class="step-tag">4명 중 3명 완료</span>
+            </div>
+            <div class="step-body">
+              <p class="step-num">Step 03.</p>
+              <h3>누가 끝냈는지<br>한눈에 확인해요</h3>
+            </div>
+          </li>
+        </ol>
+
+        <ul class="benefits" role="list">
+          <li class="benefit reveal"><img src="../assets/photo-library.jpg" width="900" height="1200" alt="" loading="lazy"><p>마감을<br>놓치지 않아요.</p></li>
+          <li class="benefit reveal"><img src="../assets/photo-team-cafe.jpg" width="1600" height="900" alt="" loading="lazy"><p>팀원 확인이<br>쉬워요.</p></li>
+          <li class="benefit reveal"><img src="../assets/photo-desk.jpg" width="1600" height="900" alt="" loading="lazy"><p>자료를 다시<br>찾기 쉬워요.</p></li>
+          <li class="benefit reveal"><img src="../assets/photo-campus-phone.jpg" width="800" height="600" alt="" loading="lazy"><p>LMS 마감이<br>자동으로.</p></li>
+        </ul>
+        <p class="benefit-note reveal">LMS 마감 가져오기는 지원되는 학교 LMS를 연결하면 쓸 수 있어요.</p>
+      </div>
+    </section>
+
+    <!-- ───────── 탭 쇼케이스 ───────── -->
+    <section class="showcase" id="features" aria-labelledby="showcase-title" data-showcase>
+      <div class="wrap">
+        <h2 id="showcase-title" class="center reveal">모아의 <span class="grad">이유 있는 화면</span></h2>
+        <div class="tabs reveal" role="tablist" aria-label="화면 주제">
+          <button type="button" role="tab" id="tab-0" aria-selected="true" aria-controls="slides" data-tab="0">개인 일정</button>
+          <button type="button" role="tab" id="tab-1" aria-selected="false" aria-controls="slides" data-tab="1">팀 공지</button>
+          <button type="button" role="tab" id="tab-2" aria-selected="false" aria-controls="slides" data-tab="2">캠퍼스</button>
+        </div>
+
+        <div class="slider reveal" id="slides" role="tabpanel" aria-labelledby="tab-0" aria-roledescription="carousel">
+          <button class="slider-arrow prev" type="button" aria-label="이전 화면" data-prev>
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="slider-arrow next" type="button" aria-label="다음 화면" data-next>
+            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="m9 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+
+          <div class="slides" aria-live="polite">
+            <article class="slide is-active" data-group="0" aria-label="1 / 6">
+              <p class="hash"># 할_일_한눈에</p>
+              <p class="slide-cap">제목과 마감 시간을 적으면 오늘과 내일 마감을 먼저 보여 줘요.</p>
+              <div class="panel">
+                <div class="phone"><img src="../../img/moa-ui/add-task.png" width="412" height="892" alt="카테고리와 마감 시간을 선택하는 새 일정 화면" loading="lazy"></div>
+                <div class="phone"><img src="../../img/moa-ui/home.png" width="412" height="892" alt="오늘과 내일 마감 요약, 주간 일정 목록이 있는 화면" loading="lazy"></div>
+              </div>
+            </article>
+            <article class="slide" data-group="0" aria-label="2 / 6" hidden>
+              <p class="hash"># 월간_달력</p>
+              <p class="slide-cap">날짜를 누르면 그날 할 일이 아래에 표시돼요. 다크 모드도 지원해요.</p>
+              <div class="panel">
+                <div class="phone"><img src="../../img/moa-ui/calendar.png" width="412" height="892" alt="날짜별 일정이 달력 아래에 나오는 화면" loading="lazy"></div>
+                <div class="phone"><img src="../../img/moa-ui/home-dark.png" width="412" height="892" alt="어두운 배경으로 표시된 모아 주간 일정" loading="lazy"></div>
+              </div>
+            </article>
+            <article class="slide" data-group="1" aria-label="3 / 6" hidden>
+              <p class="hash"># 팀원_확인</p>
+              <p class="slide-cap">팀에 공유한 일정을 열면 4명 중 3명 완료처럼 누가 끝냈는지 바로 보여요.</p>
+              <div class="panel">
+                <div class="phone"><img src="../../img/moa-ui/team-notice.png" width="412" height="892" alt="팀 공지 상세 화면. 팀원 4명 중 3명 완료와 사람별 완료 여부가 보인다" loading="lazy"></div>
+                <div class="phone"><img src="../../img/moa-ui/chat.png" width="412" height="892" alt="대화와 파일 첨부가 있는 그룹 채팅 화면" loading="lazy"></div>
+              </div>
+            </article>
+            <article class="slide" data-group="1" aria-label="4 / 6" hidden>
+              <p class="hash"># 채팅방_서랍</p>
+              <p class="slide-cap">채팅에서 주고받은 사진, 파일, 링크를 종류별로 다시 찾아요.</p>
+              <div class="panel">
+                <div class="phone"><img src="../../img/moa-ui/chat.png" width="412" height="892" alt="그룹 채팅 화면" loading="lazy"></div>
+                <div class="phone"><img src="../../img/moa-ui/chat-files.png" width="412" height="892" alt="채팅방 서랍에서 파일만 모아 보는 화면" loading="lazy"></div>
+              </div>
+            </article>
+            <article class="slide" data-group="2" aria-label="5 / 6" hidden>
+              <p class="hash"># LMS_마감</p>
+              <p class="slide-cap">과제와 강의 영상 마감이 과목명과 함께 표시돼요. 가져온 일정은 나만 볼 수 있어요.</p>
+              <div class="panel">
+                <div class="phone"><img src="../../img/moa-ui/lms-home.png" width="412" height="892" alt="모아 홈에서 LMS 배지와 과목명, 마감 시간이 표시된 화면" loading="lazy"></div>
+                <div class="phone"><img src="../../img/moa-ui/calendar.png" width="412" height="892" alt="월간 달력 화면" loading="lazy"></div>
+              </div>
+            </article>
+            <article class="slide" data-group="2" aria-label="6 / 6" hidden>
+              <p class="hash"># 대외활동</p>
+              <p class="slide-cap">관심 분야별 공고와 남은 기간을 보고, 마감일을 내 일정에 추가해요.</p>
+              <div class="panel">
+                <div class="phone"><img src="../../img/moa-ui/activities.png" width="412" height="892" alt="관심 분야와 모집 마감이 보이는 대외활동 화면" loading="lazy"></div>
+                <div class="phone"><img src="../../img/moa-ui/activity-add.png" width="412" height="892" alt="대외활동 마감일을 일정에 추가하기 전 확인하는 화면" loading="lazy"></div>
+              </div>
+            </article>
+          </div>
+          <div class="dots" data-dots></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── 모아만의 이유 ───────── -->
+    <section class="reasons" id="reasons" aria-labelledby="reasons-title">
+      <div class="wrap">
+        <h2 id="reasons-title" class="reveal">흩어진 일정을 모으는<br><span class="grad">모아만의 이유</span></h2>
+        <div class="stair reveal" aria-hidden="true">
+          <div class="stair-col"><span class="stair-block"><b>01</b></span></div>
+          <div class="stair-col"><span class="stair-block"><b>02</b></span></div>
+          <div class="stair-col"><span class="stair-block"><b>03</b></span></div>
+          <div class="stair-col"><span class="stair-block"><b>04</b></span></div>
+          <div class="stair-col"><span class="stair-block"><b>05</b></span></div>
+        </div>
+        <ol class="reason-list" role="list">
+          <li class="reveal"><span class="reason-num">01</span><h3>팀 공지·팀원 확인</h3><p>팀에 공유한 일정을 열면 누가 끝냈고 누가 아직인지 바로 보여요.</p></li>
+          <li class="reveal"><span class="reason-num">02</span><h3>LMS 자동 정리</h3><p>지원되는 학교 LMS를 연결하면 과제·강의 영상 마감이 과목명과 함께 들어와요.</p></li>
+          <li class="reveal"><span class="reason-num">03</span><h3>대외활동 마감</h3><p>공모전, 서포터즈 공고를 관심 분야별로 보고 마감일을 내 일정에 추가해요.</p></li>
+          <li class="reveal"><span class="reason-num">04</span><h3>채팅방 서랍</h3><p>그룹 채팅에서 주고받은 사진, 파일, 링크를 종류별로 찾아요.</p></li>
+          <li class="reveal"><span class="reason-num">05</span><h3>다크 모드·위젯</h3><p>그룹 → 설정 → 화면 모드에서 다크를 고르고, 안드로이드는 홈 위젯과 잠금화면 카드도 써요.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ───────── 시작 방법 ───────── -->
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker reveal">시작 방법</p>
+          <h2 id="install-title" class="reveal">내 기기에서 <span class="grad">모아 시작하기</span></h2>
+        </div>
+        <div class="platforms">
+          <article class="platform platform-main reveal" id="android">
+            <p class="platform-type">설치 파일</p>
+            <h3>안드로이드</h3>
+            <p>다운로드한 APK 파일을 열어 설치하세요.</p>
+            <p class="platform-detail">버전 2.11 · 약 21 MB · Android 8.0 이상</p>
+            <a class="btn btn-white btn-pill" data-android-download href="https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site?action=download&amp;p=android">APK 다운로드
+              <svg class="arrow" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+          </article>
+          <article class="platform reveal" id="iphone">
+            <p class="platform-type">홈 화면 웹 앱</p>
+            <h3>아이폰</h3>
+            <ol class="ios-steps">
+              <li>Safari에서 모아 웹 앱을 열어요.</li>
+              <li><strong>공유 → 홈 화면에 추가</strong>를 눌러요.</li>
+              <li>홈 화면에서 모아를 연 뒤 그룹 화면에서 <strong>알림 켜기</strong>를 눌러 권한을 허용해요.</li>
+            </ol>
+            <p class="platform-detail">웹 알림은 iOS 16.4 이상에서 지원돼요.</p>
+            <a class="btn btn-outline btn-pill" href="https://team-reminder-95157.web.app/">모아 웹 앱 열기</a>
+          </article>
+          <article class="platform reveal" id="desktop">
+            <p class="platform-type">브라우저</p>
+            <h3>PC</h3>
+            <p>웹에서 바로 열고, 같은 계정으로 로그인해 개인 일정과 팀 공지를 확인하세요.</p>
+            <a class="btn btn-outline btn-pill" href="https://team-reminder-95157.web.app/">웹 앱 열기</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── 업데이트 ───────── -->
+    <section class="log" id="log" aria-labelledby="log-title">
+      <div class="wrap log-layout">
+        <div class="reveal">
+          <p class="kicker">업데이트</p>
+          <h2 id="log-title">모아 2.11</h2>
+        </div>
+        <div class="log-main reveal">
+          <h3>대외활동 탭이 더 빨리 열려요.</h3>
+          <p>공고 목록을 서버에 미리 받아 두어서, 사람이 많을 때도 바로 열려요. 채팅 첨부파일은 로그인한 그룹 멤버만 올릴 수 있어요.</p>
+          <details class="history">
+            <summary>이전 업데이트</summary>
+            <dl>
+              <div><dt>2.10</dt><dd>채팅 첨부파일 보안 강화</dd></div>
+              <div><dt>2.9</dt><dd>팀 공지에서 팀원별 완료 확인</dd></div>
+              <div><dt>2.8</dt><dd>채팅 메시지 수정·삭제</dd></div>
+              <div><dt>2.7</dt><dd>그룹 접근 권한 및 초대 보안 개선</dd></div>
+              <div><dt>2.6</dt><dd>안드로이드 잠금화면 할 일 카드와 홈 위젯</dd></div>
+              <div><dt>2.5</dt><dd>Pretendard 글꼴을 적용하고 화면 디자인 정리</dd></div>
+              <div><dt>2.4</dt><dd>자동 로그인과 아이디 저장 설정</dd></div>
+              <div><dt>2.3</dt><dd>요금제 비교 화면 추가</dd></div>
+              <div><dt>2.2</dt><dd>관심 분야별 대외활동 알림 추가</dd></div>
+              <div><dt>2.1</dt><dd>대외활동 탭 추가</dd></div>
+              <div><dt>2.0</dt><dd>오늘·내일·이번 주 일정이 보이는 새 홈 화면</dd></div>
+              <div><dt>1.9</dt><dd>앱 아이콘 변경</dd></div>
+              <div><dt>1.8</dt><dd>회원 탈퇴 기능 추가</dd></div>
+              <div><dt>1.7</dt><dd>아이폰 웹 앱 LMS 연결과 웹 알림 지원</dd></div>
+              <div><dt>1.6</dt><dd>LMS 강의 영상 마감과 과목명 표시</dd></div>
+              <div><dt>1.5</dt><dd>그룹별 이름과 직책 설정</dd></div>
+            </dl>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── 마무리 배너 ───────── -->
+    <section class="cta" aria-labelledby="cta-title">
+      <div class="wrap cta-layout">
+        <div class="reveal">
+          <p class="cta-kicker">흩어진 일정을</p>
+          <h2 id="cta-title">지금 모아에 모아 보세요</h2>
+          <div class="hero-actions">
+            <a class="btn btn-white btn-pill" data-android-download href="https://hmsgclgjmbtwsuruqakt.supabase.co/functions/v1/site?action=download&amp;p=android">안드로이드 다운로드
+              <svg class="arrow" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="btn btn-outline btn-pill" href="https://team-reminder-95157.web.app/">웹 앱 열기</a>
+          </div>
+        </div>
+        <img class="cta-mascot" src="../../moa.png" width="596" height="600" alt="" loading="lazy">
+      </div>
+    </section>
+  </main>
+
+  <!-- ───────── 푸터 ───────── -->
+  <footer class="footer">
+    <div class="wrap footer-layout">
+      <div>
+        <a class="brand" href="#top"><img src="../../icon-192.png" width="30" height="30" alt="">모아</a>
+        <p class="footer-desc">대학생의 일정 관리 앱. 개인 일정, 팀 공지, LMS 마감을 한곳에.</p>
+      </div>
+      <nav class="footer-nav" aria-label="하단 메뉴">
+        <a href="https://team-reminder-95157.web.app/">웹 앱</a>
+        <a href="https://team-reminder-95157.web.app/guide/">일정 가이드</a>
+        <a href="https://team-reminder-95157.web.app/about.html">서비스 소개·문의</a>
+        <a href="https://team-reminder-95157.web.app/terms.html">이용약관</a>
+        <a href="https://team-reminder-95157.web.app/privacy.html">개인정보처리방침</a>
+        <a href="https://team-reminder-95157.web.app/privacy.html#delete">계정 삭제</a>
+      </nav>
+    </div>
+    <div class="wrap footer-bottom"><p>© 2026 모아</p></div>
+  </footer>
+</body>
+</html>

@@ -7,7 +7,8 @@
     "ignore": [
       "firebase.json",
       "**/.*",
-      "dev-*.json"
+      "dev-*.json",
+      "redesign/**"
     ],
     "headers": [
       {
@@ -54,7 +55,7 @@
         ]
       },
       {
-        "source": "{/,/index.html,/download,/download-c.html,/privacy.html,/terms.html,/admin.html,/about.html,/guide/**}",
+        "source": "{/,/index.html,/download,/download-c.html,/download-d.html,/privacy.html,/terms.html,/admin.html,/about.html,/guide/**}",
         "headers": [
           {
             "key": "Content-Security-Policy",
@@ -83,12 +84,17 @@
         "source": "/download-c.html",
         "destination": "/download",
         "type": 301
+      },
+      {
+        "source": "/download-d.html",
+        "destination": "/download",
+        "type": 301
       }
     ],
     "rewrites": [
       {
         "source": "/download",
-        "destination": "/download-c.html"
+        "destination": "/download-d.html"
       }
     ]
   }

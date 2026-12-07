@@ -109,23 +109,6 @@ if (location.hostname === "team-reminder-95157.web.app") {
       if (!calm) timer = setInterval(() => { if (!document.hidden) show((cur + 1) % slides.length); }, 3200);
     }
     show(0); restart();
-
-    // 마우스를 따라 폰이 살짝 움직임 (깊이감)
-    if (!calm && finePointer) {
-      const hero = document.querySelector(".hero");
-      let tx = 0, ty = 0, x = 0, y = 0, raf = 0;
-      const tick = () => {
-        x += (tx - x) * 0.08; y += (ty - y) * 0.08;
-        art.style.setProperty("--px", x.toFixed(3)); art.style.setProperty("--py", y.toFixed(3));
-        raf = Math.abs(tx - x) + Math.abs(ty - y) > 0.002 ? requestAnimationFrame(tick) : 0;
-      };
-      hero.addEventListener("pointermove", (e) => {
-        const r = hero.getBoundingClientRect();
-        tx = ((e.clientX - r.left) / r.width - 0.5) * 2; ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
-        if (!raf) raf = requestAnimationFrame(tick);
-      });
-      hero.addEventListener("pointerleave", () => { tx = 0; ty = 0; if (!raf) raf = requestAnimationFrame(tick); });
-    }
   }
 
   if (calm) return;
