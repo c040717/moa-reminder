@@ -4,6 +4,7 @@
 //   1) Firebase 로그인 토큰(x-moa-token)으로 모아 사용자인지 확인
 //   2) 한 사람당 하루 DAILY_LIMIT번까지 (moa_ai_usage 표)
 //   3) Google Gemini(무료 키, 비밀값 GEMINI_API_KEY)에게 사진을 보내 일정 목록(JSON)을 받는다
+//   4) Gemini가 모두 실패하면 예비로 NVIDIA(build.nvidia.com 무료 키, 비밀값 NVIDIA_API_KEY)에게 묻는다
 // 사진은 저장하지 않는다. Verify JWT는 끈다(Firebase 토큰을 직접 확인하므로).
 //
 // 요청 POST { image: base64(머리말 없이), mime: "image/jpeg"|"image/png"|"image/webp", today: "YYYY-MM-DD" }
@@ -23,6 +24,9 @@ const MAX_B64 = 5_500_000; // 약 4MB 사진
 // 무료 키로 쓸 수 있는 모델을 차례로 시도한다 (앞의 것이 막히거나 없으면 다음)
 const MODELS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3-flash-preview"];
 const MODEL_TIMEOUT = 25_000; // 한 모델이 이보다 오래 걸리면 다음 모델로
+// 예비: NVIDIA가 무료로 돌려 주는 사진 읽는 모델 (https://integrate.api.nvidia.com/v1/models 에서 확인)
+const NVIDIA_MODELS = ["qwen/qwen4-35b-a3b", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"];
+const NVIDIA_TIMEOUT = 40_000;
 const CATEGORIES = ["assignment", "meeting", "activity", "lecture", "etc"];
 
 const JWKS = createRemoteJWKSet(
@@ -126,9 +130,60 @@ function clean(items: unknown): unknown[] {
   }).filter((x) => x.title && x.date);
 }
 
-async function ask(image: string, mime: string, today: string) {
+/** 답 글에서 JSON 부분만 꺼낸다 (모델이 앞뒤에 설명이나 ``` 를 붙여도) */
+function pickJson(text: string): any {
+  const t = text.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("no json");
+  return JSON.parse(t.slice(a, b + 1));
+}
+
+async function askNvidia(image: string, mime: string, today: string): Promise<unknown[] | null> {
+  const key = Deno.env.get("NVIDIA_API_KEY");
+  if (!key) return null;
+  const text = prompt(today) + "\n\n답은 다른 말 없이 JSON 하나로만: " +
+    '{"items":[{"title":"","date":"YYYY-MM-DD","time":"HH:MM 또는 빈 문자열","place":"","memo":"","category":"assignment|meeting|activity|lecture|etc"}]}';
+  for (const model of NVIDIA_MODELS) {
+    const t0 = Date.now();
+    try {
+      const r = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, Accept: "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: [
+            { type: "image_url", image_url: { url: `data:${mime};base64,${image}` } },
+            { type: "text", text },
+          ] }],
+          max_tokens: 2048, temperature: 0.2, stream: false,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        signal: AbortSignal.timeout(NVIDIA_TIMEOUT),
+      });
+      console.log("nvidia", model, r.status, Date.now() - t0);
+      if (!r.ok) { console.warn("nvidia", model, (await r.text()).slice(0, 200)); continue; }
+      const j = await r.json();
+      return clean(pickJson(j?.choices?.[0]?.message?.content ?? "").items);
+    } catch (e) {
+      console.warn("nvidia", model, e instanceof Error ? e.name + " " + e.message : "fail", Date.now() - t0);
+    }
+  }
+  return null;
+}
+
+async function ask(image: string, mime: string, today: string, engine = "") {
+  // 시험용: engine "nvidia"면 바로 예비로
+  if (engine === "nvidia") {
+    const items = await askNvidia(image, mime, today);
+    if (items) return items;
+    throw new HttpError(502, "AI가 지금 바빠요. 잠시 뒤에 다시 해 주세요.");
+  }
   const key = Deno.env.get("GEMINI_API_KEY");
-  if (!key) throw new HttpError(503, "AI 설정이 아직 안 됐어요.");
+  if (!key) {
+    const items = await askNvidia(image, mime, today);
+    if (items) return items;
+    throw new HttpError(503, "AI 설정이 아직 안 됐어요.");
+  }
   const body = JSON.stringify({
     contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: image } }, { text: prompt(today) }] }],
     generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.1 },
@@ -154,6 +209,8 @@ async function ask(image: string, mime: string, today: string) {
     try { return clean(JSON.parse(text).items); } catch { last = `${model} parse`; }
   }
   console.error("gemini failed", last);
+  const backup = await askNvidia(image, mime, today);
+  if (backup) return backup;
   throw new HttpError(502, "AI가 지금 바빠요. 잠시 뒤에 다시 해 주세요.");
 }
 
@@ -169,7 +226,7 @@ Deno.serve(async (req) => {
     const today = /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     if (!image || image.length > MAX_B64 || !/^[A-Za-z0-9+/=]+$/.test(image)) throw new HttpError(400, "사진을 읽지 못했어요. 더 작은 사진으로 해 주세요.");
     const left = await useQuota(uid);
-    const items = await ask(image, mime, today);
+    const items = await ask(image, mime, today, typeof body.engine === "string" ? body.engine : "");
     return Response.json({ items, left }, { headers: h });
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
