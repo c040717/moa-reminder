@@ -822,3 +822,17 @@ html.app-first #intro { display: none; }
 /* 가입 화면: 이용약관·개인정보처리방침 안내 */
 .terms-note { font-size: 12px; line-height: 18px; color: var(--sub); text-align: center; margin: 12px 0 0; }
 .terms-note a { color: var(--sub); text-decoration: underline; }
+
+/* ───── AI: 캡처로 일정 채우기 ───── */
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-right: 16px; }
+.sheet-head h2 { margin-right: 0; }
+.sheet .ai-btn { height: 36px; color: var(--accent); border-color: var(--accent-soft); background: var(--tint, #EFF5FF); font-weight: 600; flex-shrink: 0; }
+.sheet .ai-btn:disabled { opacity: .7; }
+.ai-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ai-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+.ai-item.on { border-color: var(--accent); background: var(--tint, #EFF5FF); }
+.ai-check { width: 26px; height: 26px; flex-shrink: 0; border-radius: 8px; border: 1.5px solid var(--line-strong, #C9CED6); color: #fff; font-weight: 700; font-size: 15px; line-height: 1; }
+.ai-item.on .ai-check { background: var(--accent); border-color: var(--accent); }
+.ai-body { flex: 1; min-width: 0; text-align: left; display: grid; gap: 2px; }
+.ai-body b { font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.ai-body span { font-size: 13px; color: var(--sub); }

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.core.content.ContextCompat
@@ -75,6 +76,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.runtime.remember
@@ -615,8 +617,102 @@ class MainActivity : ComponentActivity() {
             containerColor = Ui.Card,
             shape = RoundedCornerShape(topStart = Ui.RCard, topEnd = Ui.RCard),
         ) {
-            Text("새 일정", fontSize = 20.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.padding(start = 24.dp, bottom = 4.dp))
-            TaskForm(null, defaultDay, onDone)
+            // AI: 캡처를 고르면 일정을 찾아 칸을 채운다. 여러 개면 고르는 목록
+            val scope = rememberCoroutineScope()
+            var aiBusy by remember { mutableStateOf(false) }
+            var aiItems by remember { mutableStateOf<List<Ai.Item>?>(null) }
+            var seed by remember { mutableStateOf<Ai.Item?>(null) }
+            val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                aiBusy = true
+                scope.launch {
+                    try {
+                        val items = Ai.read(this@MainActivity, uri)
+                        when {
+                            items.isEmpty() -> toast("캡처에서 일정을 찾지 못했어요. 직접 적어 주세요.")
+                            items.size == 1 -> { seed = items[0]; toast("캡처 내용으로 채웠어요. 확인하고 등록하세요.") }
+                            else -> aiItems = items
+                        }
+                    } catch (e: Exception) {
+                        toast(Session.message(e))
+                    }
+                    aiBusy = false
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("새 일정", fontSize = 20.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
+                if (aiItems == null) Text(
+                    if (aiBusy) "캡처 읽는 중…" else "✨ 캡처로 채우기",
+                    color = Ui.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Ui.AccentSoft)
+                        .clickable(enabled = !aiBusy) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
+            val list = aiItems
+            if (list != null) AiPicker(list, onBack = { aiItems = null }, onOne = { aiItems = null; seed = it }) { chosen ->
+                val tid = team?.id?.takeIf { it in shownIds } ?: shownIds.firstOrNull() ?: team?.id.orEmpty()
+                if (tid.isNotBlank()) chosen.forEach { x ->
+                    val t = Task(
+                        id = UUID.randomUUID().toString(), title = x.title, dueAt = x.dueAt, category = x.category,
+                        place = x.place, memo = x.memo, createdBy = profile?.uid.orEmpty(), teamId = tid,
+                    )
+                    TeamTasks.save(tid, t, ::writeFailed)
+                    WebPush.schedule(t)
+                }
+                toast("내 일정에 ${chosen.size}개 추가했어요")
+                onDone(Fmt.day(chosen.minOf { it.dueAt }))
+            } else key(seed) { TaskForm(null, defaultDay, seed, onDone) }
+        }
+    }
+
+    /** AI가 찾은 일정이 여러 개일 때: 넣을 것만 고른다. 하나를 누르면 그 일정을 고쳐서 등록. */
+    @Composable
+    private fun AiPicker(items: List<Ai.Item>, onBack: () -> Unit, onOne: (Ai.Item) -> Unit, onAdd: (List<Ai.Item>) -> Unit) {
+        val on = remember(items) { mutableStateListOf(*items.map { true }.toTypedArray()) }
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("캡처에서 일정 ${items.size}개를 찾았어요. 넣을 것만 골라 주세요. 하나를 누르면 고쳐서 등록할 수 있어요.", color = Ui.Sub, fontSize = 14.sp)
+            items.forEachIndexed { i, x ->
+                val sel = on[i]
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(if (sel) Ui.AccentSoft else Ui.Surface2)
+                        .clickable { onOne(x) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(26.dp).clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) Ui.Accent else Ui.Card)
+                            .border(1.5.dp, if (sel) Ui.Accent else Ui.Line, RoundedCornerShape(8.dp))
+                            .clickable { on[i] = !sel },
+                        contentAlignment = Alignment.Center,
+                    ) { if (sel) Text("✓", color = Ui.OnAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(x.title, color = Ui.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            listOf(Fmt.date(x.dueAt), x.category.label, x.place).filter { it.isNotBlank() }.joinToString(" · "),
+                            color = Ui.Sub, fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            val n = on.count { it }
+            PillButton("${n}개 내 일정에 추가", onClick = { onAdd(items.filterIndexed { i, _ -> on[i] }) },
+                modifier = Modifier.fillMaxWidth(), filled = true, enabled = n > 0, arrow = true)
+            Text(
+                "직접 적을래요", color = Ui.Accent, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable(onClick = onBack)
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            )
         }
     }
 
@@ -801,7 +897,7 @@ class MainActivity : ComponentActivity() {
                 SettingDivider()
                 SettingRow(
                     "요금제",
-                    when (Plan.tier) { Plan.PRO -> "모아 Pro"; Plan.PLUS -> "모아 Plus"; else -> "무료 · Pro 3달 무료" },
+                    Plan.label(),
                     accent = !Plan.adFree,
                 ) { openPlans() }
                 SettingDivider()
@@ -2310,7 +2406,7 @@ class MainActivity : ComponentActivity() {
 
     /** initial이 없으면 새 일정 등록, 있으면 그 일정의 상세 보기 겸 편집. */
     @Composable
-    private fun TaskForm(initial: Task?, defaultDay: LocalDate?, onDone: (LocalDate) -> Unit) {
+    private fun TaskForm(initial: Task?, defaultDay: LocalDate?, seed: Ai.Item? = null, onDone: (LocalDate) -> Unit) {
         // 남이 올린 공지는 읽기 전용으로 보여 준다 (리더는 공지도 고칠 수 있다)
         // LMS 과제는 제목·마감이 LMS에서 오므로 읽기 전용 (완료·휴지통은 가능)
         val lms = initial?.fromLms == true
@@ -2320,22 +2416,22 @@ class MainActivity : ComponentActivity() {
         var groupId by remember {
             mutableStateOf(initial?.teamId ?: team?.id?.takeIf { it in shownIds } ?: shownIds.firstOrNull() ?: team?.id.orEmpty())
         }
-        var title by remember { mutableStateOf(initial?.title.orEmpty()) }
-        var cat by remember { mutableStateOf(initial?.cat ?: Cat.of(Category.ASSIGNMENT)) }
+        var title by remember { mutableStateOf(initial?.title ?: seed?.title.orEmpty()) }
+        var cat by remember { mutableStateOf(initial?.cat ?: seed?.let { Cat.of(it.category) } ?: Cat.of(Category.ASSIGNMENT)) }
         var addingCat by remember { mutableStateOf(false) }
         val myCats = profile?.categories.orEmpty()
         // 남이 만든 카테고리로 올린 공지를 볼 때도 그 칩이 보이게 목록에 끼워 넣는다
         val catChoices = (Cat.defaults + myCats).let { if (it.none { c -> c.key == cat.key }) it + cat else it }
-        var place by remember { mutableStateOf(initial?.place.orEmpty()) }
+        var place by remember { mutableStateOf(initial?.place ?: seed?.place.orEmpty()) }
         var todo by remember { mutableStateOf(initial?.todo.orEmpty()) }
         var submitTo by remember { mutableStateOf(initial?.submitTo.orEmpty()) }
         // 예전 버전은 직접 등록한 일정의 메모를 course에 넣었다
         var memo by remember {
-            mutableStateOf(initial?.let { t -> t.memo.ifBlank { if (t.fromLms) "" else t.course } }.orEmpty())
+            mutableStateOf(initial?.let { t -> t.memo.ifBlank { if (t.fromLms) "" else t.course } } ?: seed?.memo.orEmpty())
         }
         // 새 일정 기본값: 달력에서 왔으면 고른 날, 아니면 내일. 시간은 23:59
         var due by remember {
-            mutableLongStateOf(initial?.dueAt ?: Calendar.getInstance().apply {
+            mutableLongStateOf(initial?.dueAt ?: seed?.dueAt ?: Calendar.getInstance().apply {
                 if (defaultDay != null) set(defaultDay.year, defaultDay.monthValue - 1, defaultDay.dayOfMonth)
                 else add(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)

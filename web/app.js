@@ -522,6 +522,32 @@ async function loadProfile() {
     // 대외활동 관심 분야 (대외활동 탭 칩)
     interests: Array.isArray(x.interests) ? x.interests.filter((f) => typeof f === "string") : [],
   };
+  await loadPlan();
+}
+// ───── 요금제: 서버 문서(plans/{uid}, 결제·운영자 지정)가 먼저, 없으면 가입 후 3달 Pro 체험 ─────
+const TRIAL_MS = 90 * DAY;
+async function loadPlan() {
+  let tier = "free", until = null;
+  try {
+    const d = (await getDoc(doc(db, "plans", S.user.uid))).data() || {};
+    const u = d.until?.toMillis?.() ?? null;
+    const raw = d.tier || (d.adFree ? "plus" : "free");
+    if ((raw === "plus" || raw === "pro") && (u == null || u > Date.now())) { tier = raw; until = u; }
+  } catch { /* 못 읽으면 체험만 본다 */ }
+  S.plan = { tier, until, trial: false };
+  if (tier === "free") {
+    const made = Date.parse(S.user.metadata?.creationTime || 0);
+    if (made && made + TRIAL_MS > Date.now()) S.plan = { tier: "pro", until: made + TRIAL_MS, trial: true };
+  }
+}
+const adFree = () => (S.plan?.tier || "free") !== "free";
+function planLabel() {
+  const p = S.plan || { tier: "free" };
+  if (p.tier === "free") return "무료";
+  const name = p.tier === "pro" ? "모아 Pro" : "모아 Plus";
+  if (!p.until) return name;
+  const d = new Date(p.until);
+  return `${name}${p.trial ? " 체험" : ""} · ${d.getMonth() + 1}/${d.getDate()}까지`;
 }
 /** 내 정보와 그룹 목록을 다시 읽는다. */
 async function loadGroups() {
@@ -947,7 +973,8 @@ function Main() {
   const firstOpen = sheet && !S.sheetOpen;
   S.sheetOpen = sheet;
   const sheetHtml = sheet ? `<div class="sheet-scrim" data-act="close"></div>
-    <div class="sheet ${firstOpen ? "anim" : ""}" role="dialog" aria-label="새 일정"><i class="handle"></i><h2>새 일정</h2>${Form(null)}</div>` : "";
+    <div class="sheet ${firstOpen ? "anim" : ""}" role="dialog" aria-label="새 일정"><i class="handle"></i>
+      <div class="sheet-head"><h2>새 일정</h2>${S.aiItems ? "" : AiButton()}</div>${S.aiItems ? AiPicker() : Form(null)}</div>` : "";
   return header + body + fab + bar + sheetHtml;
 }
 const tabBtn = (k, label, ic) => `<button class="tab ${S.tab === k ? "on" : ""}" data-act="tab" data-v="${k}">${icon(ic)}${label}</button>`;
@@ -1034,6 +1061,7 @@ const adNodes = {};
 let adsenseLoaded = false, adsBlocked = false;
 const adsOn = () => !!(adsense?.client && adsense?.slot) && !adsBlocked;
 function adSlotHtml(n) {
+  if (adFree()) return "";
   return adsOn() ? `<div class="ad-slot" data-ad="${n}"></div>` : HouseCard();
 }
 function HouseCard() {
@@ -1214,7 +1242,7 @@ function Groups(asTab = false) {
       ${setRow("이 기기 알림", S.pushState === "on" ? "켜짐" : S.pushState === "off" ? "꺼짐" : "", "push")}
       ${setRow("화면 모드", THEME_LABEL[themeMode()], "theme")}
       ${setRow("로그인 연결", [S.profile.googleLinked && "구글", S.profile.kakaoLinked && "카카오", S.profile.naverLinked && "네이버"].filter(Boolean).join(" · ") || "없음", "link")}
-      <button class="set-row" data-act="plans"><span>요금제</span><em class="accent">무료 · Pro 3달 무료</em>${CHEVRON}</button>
+      <button class="set-row" data-act="plans"><span>요금제</span><em class="accent">${esc(planLabel())}</em>${CHEVRON}</button>
       ${setRow("내 정보", S.profile.name, "info")}
     </div>
     ${S.error ? `<p class="error">${esc(S.error)}</p>` : ""}
@@ -1574,7 +1602,12 @@ $app.addEventListener("click", async (ev) => {
     case "archive": S.overlay = "archive"; render(); break;
     case "drawer": S.overlay = "drawer"; loadDrawer(); break;
     case "drawer-tab": S.drawer.tab = v; render(); break;
-    case "close": S.overlay = null; S.editingId = null; S.draft = null; render(); break;
+    case "close": S.overlay = null; S.editingId = null; S.draft = null; S.aiItems = null; render(); break;
+    case "ai-shot": pickShot(); break;
+    case "ai-toggle": { const it = S.aiItems?.[+v]; if (it) { it.on = !it.on; render(); } break; }
+    case "ai-one": { const it = S.aiItems?.[+v]; if (it) { S.aiItems = null; fillDraft(it); } break; }
+    case "ai-back": S.aiItems = null; render(); break;
+    case "ai-add": addAiItems(); break;
     case "refresh": if (S.tab === "acts") loadActs(true); else refresh(); break;
     case "team-info": S.dialog = "team"; S.renaming = false; render(); break;
     case "groups":
@@ -1791,6 +1824,86 @@ $app.addEventListener("change", async (ev) => {
     try { await sendFile(file); } catch (e) { toast(message(e)); }
     S.busy = false; render(); scrollChat();
   }
+});
+
+// ───── AI: 캡처 한 장에서 일정 찾기 (서버 함수 ai → Gemini). 저장은 사용자가 확인한 뒤 ─────
+function AiButton() {
+  return `<button class="chip lite ai-btn" data-act="ai-shot" ${S.aiBusy ? "disabled" : ""}>${S.aiBusy ? "캡처 읽는 중…" : "✨ 캡처로 채우기"}</button>`;
+}
+function pickShot() {
+  const input = document.createElement("input");
+  input.type = "file"; input.accept = "image/*";
+  input.onchange = () => input.files?.[0] && readShot(input.files[0]);
+  input.click();
+}
+/** 사진을 긴 변 1600px JPEG로 줄여 base64로 */
+async function shrink(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+async function readShot(file) {
+  if (S.aiBusy || !file?.type?.startsWith("image/")) return;
+  if (S.overlay !== "add") { S.overlay = "add"; S.draft = null; }
+  S.aiBusy = true; S.aiItems = null; render();
+  try {
+    const t = new Date();
+    const r = await callFn("ai", { image: await shrink(file), mime: "image/jpeg", today: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}` });
+    const items = (r.items || []).map((x) => ({ ...x, on: true }));
+    if (!items.length) toast("캡처에서 일정을 찾지 못했어요. 직접 적어 주세요.");
+    else if (items.length === 1) { fillDraft(items[0]); toast("캡처 내용으로 채웠어요. 확인하고 등록하세요."); }
+    else S.aiItems = items;
+  } catch (e) { toast(message(e)); }
+  S.aiBusy = false; render();
+}
+const aiCat = (key) => DEFAULT_CATS.find((c) => c.key === key) || DEFAULT_CATS.find((c) => c.key === "etc") || DEFAULT_CATS[0];
+function fillDraft(it) {
+  if (!S.draft) Form(null); // 기본값(그룹 등)을 먼저 만든다
+  Object.assign(S.draft, { title: it.title, date: it.date, time: it.time || "23:59", place: it.place || "", memo: it.memo || "", cat: aiCat(it.category) });
+  render();
+}
+function AiPicker() {
+  const list = S.aiItems || [];
+  const n = list.filter((x) => x.on).length;
+  return `<section class="content no-tab"><div class="glass form-card stack" style="border-radius:26px">
+    <p class="sub">캡처에서 일정 ${list.length}개를 찾았어요. 넣을 것만 골라 주세요. 하나를 누르면 고쳐서 등록할 수 있어요.</p>
+    <ul class="ai-list">${list.map((x, i) => `<li class="ai-item ${x.on ? "on" : ""}">
+      <button class="ai-check" data-act="ai-toggle" data-v="${i}" aria-pressed="${x.on}" aria-label="${esc(x.title)} 선택">${x.on ? "✓" : ""}</button>
+      <button class="ai-body" data-act="ai-one" data-v="${i}"><b>${esc(x.title)}</b>
+        <span>${esc([fmtDate(new Date(`${x.date}T${x.time || "23:59"}`).getTime()), aiCat(x.category).label, x.place].filter(Boolean).join(" · "))}</span></button>
+    </li>`).join("")}</ul>
+    <button class="pill filled arrow wide" style="margin-top:8px" data-act="ai-add" ${n ? "" : "disabled"}>${n}개 내 일정에 추가</button>
+    <button class="link sub" style="align-self:center" data-act="ai-back">직접 적을래요</button>
+  </div></section>`;
+}
+async function addAiItems() {
+  const teamId = S.draft?.teamId || (shownIds().includes(S.team?.id) ? S.team.id : shownIds()[0] || S.team?.id);
+  const pick = (S.aiItems || []).filter((x) => x.on);
+  if (!teamId || !pick.length) return;
+  try {
+    for (const x of pick) {
+      const due = new Date(`${x.date}T${x.time || "23:59"}`).getTime();
+      if (Number.isNaN(due)) continue;
+      const id = crypto.randomUUID();
+      const data = {
+        title: x.title.slice(0, 80), dueAt: due, category: aiCat(x.category).key, place: x.place || "", todo: "", submitTo: "", memo: x.memo || "",
+        createdBy: S.user.uid, shared: false, catKey: null, catLabel: null, catIcon: null,
+      };
+      await setDoc(doc(tasksCol(teamId), id), data);
+      scheduleDue({ id, teamId, title: data.title, dueAt: due, shared: false });
+    }
+    toast(`내 일정에 ${pick.length}개 추가했어요`);
+    S.overlay = null; S.draft = null; S.aiItems = null; render();
+  } catch (e) { toast(message(e)); }
+}
+// PC: 일정 추가 화면에서 캡처를 붙여 넣으면(Ctrl+V) 바로 읽는다
+document.addEventListener("paste", (ev) => {
+  if (S.view !== "main" || S.overlay !== "add" || S.aiItems) return;
+  const f = [...(ev.clipboardData?.files || [])].find((x) => x.type.startsWith("image/"));
+  if (f) { ev.preventDefault(); readShot(f); }
 });
 
 async function saveForm() {
