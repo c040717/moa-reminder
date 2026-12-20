@@ -1,12 +1,15 @@
 package kr.teamreminder.app
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -14,14 +17,11 @@ import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.google.firebase.auth.FirebaseAuth
 import java.util.concurrent.TimeUnit
 
@@ -80,6 +80,7 @@ object Notifier {
             cancelAllWorkByTag(TAG_DUE)
             cancelUniqueWork(WORK_POLL)
         }
+        cancelAlarms(ctx, emptySet())
     }
 
     // ───── 새 일정 · 마감 전 알림 ─────
@@ -107,10 +108,16 @@ object Notifier {
         scheduleDue(ctx, active)
     }
 
+    /**
+     * 마감 전 알림 예약. 정확한 시각에 울리도록 알람(AlarmManager)을 쓴다.
+     * (예전에는 WorkManager였는데, 폰이 절전 상태면 한참 늦게 울려서 "1시간 뒤 마감"이 마감 뒤에 오곤 했다)
+     */
     private fun scheduleDue(ctx: Context, active: List<Task>) {
-        val wm = WorkManager.getInstance(ctx)
-        wm.cancelAllWorkByTag(TAG_DUE)
+        WorkManager.getInstance(ctx).cancelAllWorkByTag(TAG_DUE) // 예전 방식으로 예약된 것 정리
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         val now = System.currentTimeMillis()
+        val keep = mutableSetOf<String>()
         for (t in active) {
             // 대외활동은 지원서 준비할 시간이 필요해서 3일 전에도 알린다
             val times = buildList {
@@ -121,24 +128,58 @@ object Notifier {
             for ((kind, before) in times) {
                 val at = t.dueAt - before
                 if (at <= now) continue
-                val req = OneTimeWorkRequestBuilder<DueWorker>()
-                    .setInitialDelay(at - now, TimeUnit.MILLISECONDS)
-                    .addTag(TAG_DUE)
-                    .setInputData(workDataOf("id" to t.id, "kind" to kind))
-                    .build()
-                wm.enqueueUniqueWork("due-${t.id}-$kind", ExistingWorkPolicy.REPLACE, req)
+                val key = "${t.id}|$kind"
+                keep += key
+                val pi = alarmIntent(ctx, key, PendingIntent.FLAG_UPDATE_CURRENT) ?: continue
+                if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             }
         }
+        cancelAlarms(ctx, keep)
+        prefs(ctx).edit().putStringSet("alarms", keep).apply()
     }
 
-    /** 예약한 시각이 됐을 때. 그 사이 완료했거나 지워진 일정은 알리지 않는다. */
+    /** 예약해 둔 알람 중 keep에 없는 것을 지운다 (완료·삭제된 일정). */
+    private fun cancelAlarms(ctx: Context, keep: Set<String>) {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        for (key in prefs(ctx).getStringSet("alarms", emptySet()).orEmpty() - keep) {
+            alarmIntent(ctx, key, PendingIntent.FLAG_NO_CREATE)?.let { am.cancel(it); it.cancel() }
+        }
+        if (keep.isEmpty()) prefs(ctx).edit().remove("alarms").apply()
+    }
+
+    private fun alarmIntent(ctx: Context, key: String, flag: Int): PendingIntent? = PendingIntent.getBroadcast(
+        ctx, key.hashCode(),
+        Intent(ctx, DueAlarmReceiver::class.java).setData(Uri.parse("moa://due/" + Uri.encode(key))).putExtra("key", key),
+        flag or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /**
+     * 예약한 시각이 됐을 때. 그 사이 완료했거나 지워진 일정, 이미 지난 일정은 알리지 않는다.
+     * 문구는 실제로 남은 시간으로 쓴다 (늦게 울려도 "1시간 뒤"라고 거짓말하지 않게).
+     */
     fun fireDue(ctx: Context, id: String, kind: String) {
         val t = TaskStore.pending(ctx).firstOrNull { it.id == id } ?: return
+        val left = t.dueAt - System.currentTimeMillis()
+        if (left <= 0) return
+        val verb = if (t.category == Category.MEETING) "시작" else "마감"
         show(
             ctx, CH_TASKS, "$id-$kind".hashCode(), TAB_LIST,
-            when (kind) { "3day" -> "3일 뒤 마감이에요"; "day" -> "내일 마감이에요"; else -> "1시간 뒤 마감이에요" },
+            "${leftText(left)} ${verb}이에요",
             "${t.title} · ${Fmt.date(t.dueAt)}",
         )
+    }
+
+    /** 남은 시간을 말로: 50분 뒤, 1시간 뒤, 5시간 뒤, 내일, 3일 뒤. */
+    fun leftText(ms: Long): String {
+        val min = ((ms + 59_999) / 60_000).toInt()
+        val hours = Math.round(ms / HOUR_MS.toDouble()).toInt()
+        return when {
+            min < 55 -> "${min}분 뒤"
+            hours < 20 -> "${hours}시간 뒤"
+            hours < 36 -> "내일"
+            else -> "${Math.round(ms / (24.0 * HOUR_MS))}일 뒤"
+        }
     }
 
     // ───── 새 채팅 알림 ─────
@@ -223,7 +264,15 @@ object Notifier {
     }
 }
 
-/** 마감 하루 전·1시간 전에 깨어나 알림을 띄운다. */
+/** 마감 전 알람이 울렸을 때. */
+class DueAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val key = intent.getStringExtra("key") ?: return
+        Notifier.fireDue(ctx, key.substringBefore('|'), key.substringAfter('|', "hour"))
+    }
+}
+
+/** 예전 버전이 예약해 둔 마감 알림 (업데이트 직후 한 번 남아 있을 수 있음). */
 class DueWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val id = inputData.getString("id") ?: return Result.success()

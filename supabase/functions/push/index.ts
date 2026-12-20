@@ -201,11 +201,12 @@ async function handle(req: Request, body: any): Promise<unknown> {
       if (!recipients.includes(uid) && !body.shared) recipients.push(uid);
       const title = clip(body.title, 80);
       const now = Date.now();
+      const verb = body.category === "meeting" ? "시작" : "마감";
       const rows = [
         // 대외활동은 지원서 준비할 시간이 필요해서 3일 전에도
-        ...(body.category === "activity" ? [{ kind: "3day", at: dueAt - 72 * 3600e3, head: "3일 뒤 마감이에요" }] : []),
-        { kind: "day", at: dueAt - 24 * 3600e3, head: "내일 마감이에요" },
-        { kind: "hour", at: dueAt - 3600e3, head: "1시간 뒤 마감이에요" },
+        ...(body.category === "activity" ? [{ kind: "3day", at: dueAt - 72 * 3600e3, head: `3일 뒤 ${verb}이에요` }] : []),
+        { kind: "day", at: dueAt - 24 * 3600e3, head: `내일 ${verb}이에요` },
+        { kind: "hour", at: dueAt - 3600e3, head: `1시간 뒤 ${verb}이에요` },
       ].filter((x) => x.at > now).map((x) => ({
         team_id: body.teamId, task_id: taskId, kind: x.kind, fire_at: new Date(x.at).toISOString(),
         title: x.head, body: `${title} · ${kst(dueAt)}`, recipients,
@@ -235,6 +236,17 @@ async function handle(req: Request, body: any): Promise<unknown> {
   throw new HttpError(400, "알 수 없는 요청이에요.");
 }
 
+const BEFORE: Record<string, number> = { "3day": 72 * 3600e3, day: 24 * 3600e3, hour: 3600e3 };
+
+/** 남은 시간을 말로: 50분 뒤, 1시간 뒤, 5시간 뒤, 내일, 3일 뒤 (앱과 같은 규칙). */
+function leftText(ms: number): string {
+  const min = Math.ceil(ms / 60e3), hours = Math.round(ms / 3600e3);
+  if (min < 55) return `${min}분 뒤`;
+  if (hours < 20) return `${hours}시간 뒤`;
+  if (hours < 36) return "내일";
+  return `${Math.round(ms / 86400e3)}일 뒤`;
+}
+
 /** 시각이 된 마감 알림을 보낸다 (완료 체크한 사람은 빼고). 너무 오래 밀린 건 보내지 않는다. */
 async function tick() {
   const now = new Date();
@@ -243,10 +255,15 @@ async function tick() {
   let sent = 0;
   for (const r of due ?? []) {
     await db.from("moa_reminders").update({ sent: true }).eq("id", r.id);
+    // 늦게 보내게 됐으면 실제로 남은 시간으로 고쳐 쓰고, 이미 지났으면 보내지 않는다
+    const dueAt = new Date(r.fire_at).getTime() + (BEFORE[r.kind] ?? 3600e3);
+    const left = dueAt - now.getTime();
+    if (left <= 0) continue;
+    const title = String(r.title).replace(/^(3일 뒤|내일|1시간 뒤)/, leftText(left));
     const { data: skip } = await db.from("moa_reminder_skip").select("uid").eq("team_id", r.team_id).eq("task_id", r.task_id);
     const skipped = new Set((skip ?? []).map((s: any) => s.uid));
     sent += await sendTo((r.recipients ?? []).filter((u: string) => !skipped.has(u)), {
-      title: r.title, body: r.body, tab: "list", tag: `due-${r.task_id}-${r.kind}`,
+      title, body: r.body, tab: "list", tag: `due-${r.task_id}-${r.kind}`,
     });
   }
   // 정리: 지난 알림, 오래 밀려 못 보낸 알림

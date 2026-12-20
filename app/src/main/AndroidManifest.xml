@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 앱 안에서 새 버전 설치 (설정 → 앱 업데이트). 처음 한 번 휴대폰에서 허락 필요 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 마감 1시간 전 알림을 정확한 시각에 (절전 중에도). 12까지는 SCHEDULE, 13부터는 USE (일정 앱이라 자동 허락) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <application
         android:allowBackup="false"
@@ -97,6 +100,10 @@
         <!-- 앱 업데이트 설치 결과 (확인 창 띄우기·실패 안내) -->
         <receiver
             android:name=".UpdateResultReceiver"
+            android:exported="false" />
+        <!-- 마감 전 알림 (알람) -->
+        <receiver
+            android:name=".DueAlarmReceiver"
             android:exported="false" />
     </application>
 
