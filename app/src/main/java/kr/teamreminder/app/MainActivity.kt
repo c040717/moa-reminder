@@ -337,12 +337,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (plansOpen) PlansDialog { plansOpen = false }
+        // 앱 업데이트: 하루 한 번 새 버전 확인 → 새 버전이면 한 번 안내 (확인은 onResume에서)
+        LaunchedEffect(Updater.message) { Updater.message?.let { toast(it); Updater.message = null } }
+        if (Updater.prompt != null) SettingSheet("새 버전이 나왔어요", onClose = { Updater.prompt = null }) { UpdateCard() }
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
         reload()
+        // 화면이 꺼져 있을 때 열려 인터넷이 없었으면 실패하니, 앱으로 돌아올 때마다 다시 본다 (성공하면 하루에 한 번만)
+        lifecycleScope.launch { Updater.autoCheck(this@MainActivity) }
     }
 
     /** 서버 응답을 기다리는 동안 폰에 남아 있는 사본을 먼저 보여 준다. */
@@ -901,6 +906,12 @@ class MainActivity : ComponentActivity() {
                     accent = !Plan.adFree,
                 ) { openPlans() }
                 SettingDivider()
+                SettingRow(
+                    "앱 업데이트",
+                    if (Updater.hasUpdate) "새 버전 ${Updater.latest?.version}" else BuildConfig.VERSION_NAME,
+                    accent = Updater.hasUpdate,
+                ) { sheet = "update" }
+                SettingDivider()
                 SettingRow("내 정보", p.name) { sheet = "info" }
             }
             ErrorText(error)
@@ -946,6 +957,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, enabled = code.length == 6 && !busy)
             }
             "lms" -> SettingSheet("내 LMS 연결", onClose = { sheet = null }) { LmsCard(framed = false) }
+            "update" -> SettingSheet("앱 업데이트", onClose = { sheet = null }) { UpdateCard() }
             "widgets" -> SettingSheet("위젯·잠금화면", onClose = { sheet = null }) { WidgetSettings() }
             "theme" -> SettingSheet("화면 모드", onClose = { sheet = null }) {
                 Text("이 폰에서 모아를 밝게 볼지 어둡게 볼지 정해요.", fontSize = 14.sp, color = Ui.Sub)
@@ -1233,6 +1245,64 @@ class MainActivity : ComponentActivity() {
             PillButton("오늘 할 일 위젯", onClick = { pin(ReminderWidget::class.java) }, modifier = Modifier.weight(1f))
             PillButton("월 달력 위젯", onClick = { pin(MonthWidget::class.java) }, modifier = Modifier.weight(1f))
         }
+    }
+
+    /** 앱 업데이트 창 내용: 지금 버전 · 새 버전 · 업데이트/지금 확인 · 자동 확인 켜기. */
+    @Composable
+    private fun UpdateCard() {
+        val scope = rememberCoroutineScope()
+        var err by remember { mutableStateOf<String?>(null) }
+        var autoOn by remember { mutableStateOf(Updater.autoOn(this@MainActivity)) }
+        val r = Updater.latest
+        val cur = BuildConfig.VERSION_NAME
+        val last = Updater.lastChecked(this@MainActivity)
+        val when_ = if (last > 0) java.time.Instant.ofEpochMilli(last).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm")) + "에 확인했어요." else ""
+        val status = when {
+            Updater.checking -> "새 버전을 확인하는 중이에요…"
+            r == null -> "지금 버전은 $cur 이에요. 아직 새 버전을 확인하지 않았어요."
+            Updater.hasUpdate -> "새 버전 ${r.version}이 나왔어요. 지금 버전은 $cur 이에요."
+            Updater.newer(r.version, cur) -> "새 버전 ${r.version}이 있지만, 이 앱에 맞는 설치 파일이 아직 올라오지 않았어요."
+            else -> "최신 버전($cur)이에요. $when_"
+        }
+        Text(status, fontSize = 14.sp, color = Ui.Ink)
+        if (Updater.hasUpdate && r != null && r.notes.isNotBlank()) {
+            Text(r.notes.replace(Regex("[#*`]"), "").trim(), fontSize = 13.sp, color = Ui.Sub, maxLines = 10, overflow = TextOverflow.Ellipsis)
+        }
+        val p = Updater.progress
+        if (p >= 0f) Text("받는 중 ${(p * 100).toInt()}%", fontSize = 13.sp, color = Ui.AccentDeep, fontWeight = FontWeight.Medium)
+        if (Updater.hasUpdate) {
+            PillButton("업데이트", filled = true, arrow = true, enabled = p < 0f, modifier = Modifier.fillMaxWidth(), onClick = {
+                err = null
+                if (!Updater.canInstall(this@MainActivity)) {
+                    toast("처음 한 번만 \u2018이 출처 허용\u2019을 켜고 돌아와 다시 눌러 주세요")
+                    runCatching { Updater.openInstallPermission(this@MainActivity) }
+                } else scope.launch {
+                    try { Updater.install(this@MainActivity) } catch (e: Exception) { err = e.message ?: "업데이트하지 못했어요." }
+                }
+            })
+        } else {
+            PillButton("지금 확인", enabled = !Updater.checking, modifier = Modifier.fillMaxWidth(), onClick = {
+                err = null
+                scope.launch {
+                    try { Updater.check(this@MainActivity) } catch (e: Exception) { err = e.message ?: "확인하지 못했어요." }
+                }
+            })
+        }
+        ErrorText(err)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.Line))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("새 버전 자동 확인", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
+                Text("하루에 한 번 새 버전이 있는지 보고, 나오면 알려 드려요.", fontSize = 12.sp, color = Ui.Sub)
+            }
+            Spacer(Modifier.width(12.dp))
+            androidx.compose.material3.Switch(checked = autoOn, onCheckedChange = {
+                autoOn = it
+                Updater.setAutoOn(this@MainActivity, it)
+            })
+        }
+        Text("앱을 지우지 않고 그 위에 설치해서 로그인, LMS 연결, 설정이 그대로 남아요.", fontSize = 12.sp, color = Ui.Sub)
     }
 
     /** 설정 목록 한 줄: 이름 · 현재 값 · 꺾쇠. 높이 56 (터치하기 편하게). */

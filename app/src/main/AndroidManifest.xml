@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 새 일정·채팅·마감 전 알림 (안드로이드 13부터 사용자 허락 필요) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 앱 안에서 새 버전 설치 (설정 → 앱 업데이트). 처음 한 번 휴대폰에서 허락 필요 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -92,6 +94,10 @@
                 <data android:host="oauth" android:scheme="${kakaoScheme}" />
             </intent-filter>
         </activity>
+        <!-- 앱 업데이트 설치 결과 (확인 창 띄우기·실패 안내) -->
+        <receiver
+            android:name=".UpdateResultReceiver"
+            android:exported="false" />
     </application>
 
     <!-- 카카오톡이 깔려 있는지 확인 (안드로이드 11부터 필요) -->
