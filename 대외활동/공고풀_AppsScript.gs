@@ -105,7 +105,7 @@ function autoVerify() {
     if (d && d < today) { note('마감 지남'); return; }
     const html = fetchText_(link);
     if (!html) { note('자동 확인 실패: 페이지를 열 수 없음(사람 확인 필요)'); fail++; return; }
-    const found = always ? html.indexOf('상시') >= 0 : datePatterns_(d).some((p) => html.indexOf(p) >= 0);
+    const found = always ? SSGSAG.ROLLING.test(html) : datePatterns_(d).some((p) => html.indexOf(p) >= 0);
     if (found) {
       sheet.getRange(row, 9).setValue('Y');
       note(always ? '자동 확인: 페이지에 상시 모집 있음 → 게시' : '자동 확인: 페이지에 같은 마감일 있음 → 게시');
@@ -174,9 +174,10 @@ const LINKAREER = {
   ],
 };
 
-/** 매일 아침: 링커리어에서 새 공고 수집 → 바로 자동 대조(게시). 트리거가 부른다. */
+/** 매일 아침: 링커리어·슥삭에서 새 공고 수집 → 바로 자동 대조(게시). 트리거가 부른다. */
 function dailyActivities() {
   collectLinkareer();
+  try { collectSsgsag(); } catch (e) { Logger.log('슥삭 수집 실패: ' + e); } // 한쪽이 실패해도 나머지는 돈다
   autoVerify();
 }
 
@@ -233,6 +234,93 @@ function linkareerList_(url) {
   };
   walk(data);
   return Object.keys(out).map((k) => out[k]);
+}
+
+// ───────────── 자동 수집 (슥삭, 2026-12-23부터) ─────────────
+// 슥삭(ssgsag.kr) 공개 목록 API(/api/posters, 최신순 10개씩)에서 공모전·대외활동·인턴만 읽는다.
+// robots.txt: 모든 경로 허용. 하루 분류마다 앞쪽 5페이지 + 페이지 사이 1초 쉼. 교육·동아리는 넣지 않는다.
+// 링커리어와 같은 공고는 제목(괄호·대괄호 뺀 글자)이 같으면 건너뛴다. 링크는 슥삭 공고 페이지(마감일이 적혀 있어 자동 대조됨).
+
+const SSGSAG = {
+  LISTS: [[4, '인턴'], [0, '공모전'], [1, '대외활동']], // 슥삭 분류 번호 → 목록 종류
+  PAGES: 5,
+  MAX_NEW: 80,
+  ROLLING: /채용\s*시\s*마감|상시|수시|rolling/i,
+};
+
+function daysBetween_(a, b) {
+  return (new Date(b + 'T00:00:00Z') - new Date(a + 'T00:00:00Z')) / 86400000;
+}
+
+/** 슥삭 목록에서 새 공고를 시트에 추가 (게시 N). pages를 주면 그만큼 더 깊이 (처음 한 번 채울 때). */
+function collectSsgsag(pages) {
+  const maxPages = pages || SSGSAG.PAGES;
+  const maxNew = pages ? 400 : SSGSAG.MAX_NEW;
+  const sheet = book_().getSheetByName(POOL.SHEET_NAME);
+  const today = Utilities.formatDate(new Date(), POOL.TIMEZONE, 'yyyy-MM-dd');
+  const last = sheet.getLastRow();
+  const known = new Set(last >= 2 ? sheet.getRange(2, 5, last - 1, 1).getValues().map((r) => normLink_(r[0])) : []);
+  const knownTitles = new Set(last >= 2 ? sheet.getRange(2, 1, last - 1, 1).getValues().map((r) => normTitle_(r[0])) : []);
+  const rows = [];
+  let skipped = 0, failedPages = 0;
+  for (const [cat, kind] of SSGSAG.LISTS) {
+    for (let page = 1; page <= maxPages && rows.length < maxNew; page++) {
+      const data = ssgsagList_(cat, page);
+      if (!data) { failedPages++; break; }
+      data.items.forEach((a) => {
+        if (rows.length >= maxNew) return;
+        const link = `https://www.ssgsag.kr/posters/${a.posterIdx}`;
+        const org = String(a.companyName || (String(a.posterName).match(/^\[([^\]]+)\]/) || [])[1] || '').trim();
+        const title = ssgsagTitle_(a.posterName, org);
+        if (!title) return;
+        if (known.has(normLink_(link)) || knownTitles.has(normTitle_(title))) return;
+        let end = String(a.posterEndDate || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) { skipped++; return; }
+        if (end < today) return;
+        // "채용 시 마감" 공고는 마감일 칸에 1년 뒤 날짜가 들어 있다 → 상시로
+        if (SSGSAG.ROLLING.test(String(a.period || '')) && daysBetween_(today, end) > 180) end = '상시';
+        if (LINKAREER.SKIP.test(title)) { skipped++; return; }
+        const fields = fieldsFor_(kind, `${org} ${title}`); // 기관 이름도 분야 힌트로 (예: 회계법인 → 금융·경제)
+        if (!fields.length) { skipped++; return; }
+        rows.push([title.slice(0, 120), org.slice(0, 60), fields.join(', '), end, link,
+          '', '', '', 'N', today, `${today} 자동 수집(슥삭 ${kind})`]);
+        known.add(normLink_(link)); knownTitles.add(normTitle_(title));
+      });
+      if (page * 10 >= data.total) break;
+      Utilities.sleep(1000); // 사이트에 부담 주지 않게 천천히
+    }
+  }
+  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 11).setValues(rows);
+  Logger.log(`슥삭 수집: 새 공고 ${rows.length}건 추가, 건너뜀 ${skipped}건` + (failedPages ? `, 못 읽은 목록 ${failedPages}개(API가 바뀌었을 수 있음)` : ''));
+}
+
+/** 처음 한 번: 슥삭에 지금 올라와 있는 공고를 깊이 읽어 채운 뒤 바로 대조. 편집기에서 실행. */
+function backfillSsgsag() {
+  collectSsgsag(30);
+  autoVerify();
+}
+
+/** 슥삭 목록 API 한 페이지. 실패하면 null. */
+function ssgsagList_(cat, page) {
+  const text = fetchText_(`https://www.ssgsag.kr/api/posters?category=${cat}&page=${page}`);
+  if (!text) return null;
+  try {
+    const d = JSON.parse(text);
+    if (!Array.isArray(d.data)) return null;
+    return { items: d.data, total: Number(d.totalCount) || 0 };
+  } catch (e) { return null; }
+}
+
+/** 슥삭 제목 정리: 맨 앞 [기관] 표시를 뺀다. */
+function ssgsagTitle_(name, org) {
+  let t = String(name || '').replace(/\s+/g, ' ').trim();
+  // 맨 앞 [기관] 표시는 뺀다 (기관은 따로 보여 주므로). 예: "[주식회사 컬리] 브랜드 …" → "브랜드 …"
+  const m = t.match(/^\[([^\]]+)\]\s*/);
+  if (m && org && (m[1].indexOf(org) >= 0 || org.indexOf(m[1]) >= 0)) {
+    t = t.slice(m[0].length);
+    if (t.indexOf(m[0].trim()) === 0) t = t.slice(m[0].trim().length).trim(); // "[중앙일보] [중앙일보] …"
+  }
+  return t;
 }
 
 /** 목록 종류 + 제목 키워드 → 앱 분야 (여러 개 가능). */
