@@ -30,7 +30,10 @@ import java.net.URL
 object Updater {
     private const val API = "https://api.github.com/repos/c040717/moa-reminder/releases/latest"
     private const val PREFS = "updater"
-    private const val DAY_MS = 20L * 60 * 60 * 1000 // 하루에 한 번쯤
+    /** 앱을 열 때 다시 묻는 간격. (예전 20시간은 확인 직후 나온 새 버전을 하루 가까이 놓쳤다) */
+    private const val OPEN_MS = 60L * 60 * 1000
+    /** 앱이 꺼져 있을 때 다시 묻는 간격. */
+    private const val BACK_MS = 3L * 60 * 60 * 1000
     const val ACTION_RESULT = "kr.teamreminder.app.UPDATE_RESULT"
 
     data class Release(val version: String, val notes: String, val apkUrl: String?, val size: Long)
@@ -51,16 +54,29 @@ object Updater {
     fun setAutoOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("auto", on).apply()
     fun lastChecked(ctx: Context) = prefs(ctx).getLong("last", 0L)
 
-    /** 앱을 열 때: 자동 확인이 켜져 있고 하루가 지났으면 조용히 확인. */
+    /** 앱을 열 때: 자동 확인이 켜져 있고 1시간이 지났으면 조용히 확인. */
     suspend fun autoCheck(ctx: Context) {
         if (!autoOn(ctx) || checking) return
-        if (System.currentTimeMillis() - lastChecked(ctx) < DAY_MS) {
-            // 오늘 이미 봤으면 저장해 둔 결과만 다시 쓴다
+        if (System.currentTimeMillis() - lastChecked(ctx) < OPEN_MS) {
+            // 방금 봤으면 저장해 둔 결과만 다시 쓴다
             if (latest == null) restore(ctx)
             maybePrompt(ctx); return
         }
         runCatching { check(ctx) }
         maybePrompt(ctx)
+    }
+
+    /** 앱이 꺼져 있을 때 ([PollWorker]): 새 버전이 나왔으면 휴대폰 알림을 보낸다 (버전마다 한 번). */
+    suspend fun backgroundCheck(ctx: Context) {
+        if (!autoOn(ctx) || checking) return
+        if (System.currentTimeMillis() - lastChecked(ctx) < BACK_MS) {
+            if (latest == null) restore(ctx)
+        } else check(ctx)
+        val r = latest ?: return
+        val p = prefs(ctx)
+        // 앱 안에서 이미 안내한 버전이면 또 알리지 않는다
+        if (!hasUpdate || p.getString("notified", null) == r.version || p.getString("prompted", null) == r.version) return
+        if (Notifier.showUpdate(ctx, r.version)) p.edit().putString("notified", r.version).apply()
     }
 
     private fun maybePrompt(ctx: Context) {
@@ -96,8 +112,10 @@ object Updater {
                 }
                 val r = Release(version, j.optString("body").trim(), url, size)
                 latest = r
+                // 새 버전인데 설치 파일이 아직 안 올라왔으면 곧 다시 확인한다
+                val ready = r.apkUrl != null || !newer(r.version, BuildConfig.VERSION_NAME)
                 prefs(ctx).edit()
-                    .putLong("last", System.currentTimeMillis())
+                    .putLong("last", if (ready) System.currentTimeMillis() else 0L)
                     .putString("version", r.version).putString("notes", r.notes)
                     .putString("url", r.apkUrl).putLong("size", r.size)
                     .apply()

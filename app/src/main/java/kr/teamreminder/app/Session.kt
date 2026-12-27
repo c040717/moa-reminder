@@ -334,6 +334,8 @@ object Session {
             }
             try { team.collection("members").document(uid).delete().await() } catch (_: Exception) { /* 없으면 넘어감 */ }
         }
+        // AI 비서 연결도 끊는다 (실패해도 회원 정보가 없으면 서버가 일정을 주지 않는다)
+        try { AiLinks.revokeAll() } catch (_: Exception) { /* 넘어감 */ }
         userDoc(uid).delete().await()
         user.delete().await()
     }

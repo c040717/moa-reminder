@@ -337,7 +337,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (plansOpen) PlansDialog { plansOpen = false }
-        // 앱 업데이트: 하루 한 번 새 버전 확인 → 새 버전이면 한 번 안내 (확인은 onResume에서)
+        // 앱 업데이트: 새 버전 확인 → 새 버전이면 한 번 안내 (확인은 onResume에서)
         LaunchedEffect(Updater.message) { Updater.message?.let { toast(it); Updater.message = null } }
         if (Updater.prompt != null) SettingSheet("새 버전이 나왔어요", onClose = { Updater.prompt = null }) { UpdateCard() }
     }
@@ -346,7 +346,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumed = true
         reload()
-        // 화면이 꺼져 있을 때 열려 인터넷이 없었으면 실패하니, 앱으로 돌아올 때마다 다시 본다 (성공하면 하루에 한 번만)
+        // 화면이 꺼져 있을 때 열려 인터넷이 없었으면 실패하니, 앱으로 돌아올 때마다 다시 본다 (성공하면 1시간에 한 번만)
+        Notifier.clearUpdate(this)
         lifecycleScope.launch { Updater.autoCheck(this@MainActivity) }
     }
 
@@ -778,7 +779,7 @@ class MainActivity : ComponentActivity() {
         var leaving by remember { mutableStateOf<Team?>(null) }
         var editingMember by remember { mutableStateOf<Team?>(null) }
         var deleting by remember { mutableStateOf(false) }
-        /** 지금 열린 설정 창: create·join·lms·info·link */
+        /** 지금 열린 설정 창: create·join·lms·info·link·ai */
         var sheet by remember { mutableStateOf<String?>(null) }
 
         fun run(done: String, block: suspend () -> Unit) {
@@ -900,6 +901,8 @@ class MainActivity : ComponentActivity() {
                     "구글".takeIf { p.googleLinked }, "카카오".takeIf { p.kakaoLinked }, "네이버".takeIf { p.naverLinked },
                 ).joinToString(" · ").ifEmpty { "없음" }) { sheet = "link" }
                 SettingDivider()
+                SettingRow("AI 비서 연결", "클로드·피클") { sheet = "ai" }
+                SettingDivider()
                 SettingRow(
                     "요금제",
                     Plan.label(),
@@ -957,6 +960,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, enabled = code.length == 6 && !busy)
             }
             "lms" -> SettingSheet("내 LMS 연결", onClose = { sheet = null }) { LmsCard(framed = false) }
+            "ai" -> SettingSheet("AI 비서 연결", onClose = { sheet = null }) { AiLinksCard() }
             "update" -> SettingSheet("앱 업데이트", onClose = { sheet = null }) { UpdateCard() }
             "widgets" -> SettingSheet("위젯·잠금화면", onClose = { sheet = null }) { WidgetSettings() }
             "theme" -> SettingSheet("화면 모드", onClose = { sheet = null }) {
@@ -1294,7 +1298,7 @@ class MainActivity : ComponentActivity() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("새 버전 자동 확인", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
-                Text("하루에 한 번 새 버전이 있는지 보고, 나오면 알려 드려요.", fontSize = 12.sp, color = Ui.Sub)
+                Text("몇 시간마다 새 버전이 있는지 보고, 나오면 휴대폰 알림으로 알려 드려요.", fontSize = 12.sp, color = Ui.Sub)
             }
             Spacer(Modifier.width(12.dp))
             androidx.compose.material3.Switch(checked = autoOn, onCheckedChange = {

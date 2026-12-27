@@ -26,10 +26,11 @@ import com.google.firebase.auth.FirebaseAuth
 import java.util.concurrent.TimeUnit
 
 /**
- * 알림. 세 가지를 보낸다.
+ * 알림. 네 가지를 보낸다.
  *  - 마감 하루 전·1시간 전 알림 (폰에서 예약)
  *  - 새 일정 알림
  *  - 새 채팅 알림
+ *  - 앱 새 버전 알림
  * 무료 요금제에서는 서버가 푸시를 보낼 수 없어서, 앱이 살아 있을 때는 실시간으로,
  * 꺼져 있을 때는 15분마다 서버를 확인해 알린다 ([PollWorker]).
  */
@@ -41,6 +42,8 @@ object Notifier {
     private const val CH_CHAT = "chat"
     private const val CH_ACTS = "acts"
     private const val ID_ACTS = 1003
+    private const val CH_UPDATE = "update"
+    private const val ID_UPDATE = 1004
     private const val TAG_DUE = "due"
     private const val WORK_POLL = "poll"
     private const val ID_NEW_TASK = 1001
@@ -237,16 +240,27 @@ object Notifier {
         )
     }
 
+    // ───── 앱 새 버전 알림 ─────
+
+    /** 새 버전 알림. 누르면 앱이 열리면서 업데이트 창이 뜬다. 알림이 꺼져 있으면 false. */
+    fun showUpdate(ctx: Context, version: String): Boolean =
+        show(ctx, CH_UPDATE, ID_UPDATE, TAB_GROUPS, "모아 새 버전($version)이 나왔어요", "눌러서 앱 안에서 바로 업데이트하세요. 로그인과 설정은 그대로 남아요.")
+
+    /** 앱을 열면 새 버전 알림은 지운다 (이미 업데이트했는데 옛 알림이 남지 않게). */
+    fun clearUpdate(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(ID_UPDATE)
+
     // ───── 알림 표시 ─────
 
-    private fun show(ctx: Context, channel: String, id: Int, tab: Int, title: String, text: String) {
+    /** 알림을 보냈으면 true, 알림 권한이 없으면 false. */
+    private fun show(ctx: Context, channel: String, id: Int, tab: Int, title: String, text: String): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        ) return false
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_TASKS, "일정 알림", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_CHAT, "채팅 알림", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CH_ACTS, "새 대외활동 알림", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_UPDATE, "앱 업데이트 알림", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(
             ctx, tab,
             Intent(ctx, MainActivity::class.java).putExtra(EXTRA_TAB, tab).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -261,6 +275,7 @@ object Notifier {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(ctx).notify(id, n)
+        return true
     }
 }
 
@@ -289,6 +304,7 @@ class PollWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         if (FirebaseAuth.getInstance().currentUser?.uid != s.uid) return Result.success()
         // 관심 분야 새 공고 (하루 한 번). 일정·채팅 확인과 따로: 한쪽이 실패해도 다른 쪽은 돈다
         runCatching { Notifier.checkNewActs(ctx) }
+        runCatching { Updater.backgroundCheck(ctx) }
         return try {
             val team = TeamTasks.visible(TeamTasks.fetchAll(s.shown.toList(), s.uid), s.uid, { it in s.owned }, System.currentTimeMillis())
             // 내 LMS 과제(이 폰에만 있음)도 함께 넣어야 위젯·마감 알림에서 빠지지 않는다
