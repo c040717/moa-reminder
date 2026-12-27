@@ -207,6 +207,58 @@ async function callFn(name, body) {
 // 알림 관련 호출은 실패해도 원래 동작(저장·전송)을 막지 않는다
 const pushFn = (body) => callFn("push", body).catch((e) => console.warn("push", e));
 
+// ───────────── AI 비서 연결 (클로드·피클 등이 내 일정을 읽기만) ─────────────
+const AI_URL = `${supabase.url}/functions/v1/mcp`;
+const aiFn = (body) => callFn("mcp/app", body);
+const AI_WANT = "moa-ai-connect";
+/** /connect로 들어온 연결 요청이 있으면 허용 창을 띄운다 (로그인이 끝난 뒤, 10분 안에만). */
+async function openAiRequest() {
+  let x = null;
+  try { x = JSON.parse(sessionStorage.getItem(AI_WANT) || "null"); sessionStorage.removeItem(AI_WANT); } catch { /* 없음 */ }
+  if (!x || Date.now() - x.at > 10 * 60000) return;
+  S.aiAsk = { want: x.want }; S.dialog = "ai-allow"; render();
+  try { S.aiAsk = { want: x.want, ...(await aiFn({ action: "check", ...x.want })) }; }
+  catch (e) { S.aiAsk = { error: message(e) }; }
+  render();
+}
+async function answerAiRequest(allow) {
+  const { want } = S.aiAsk;
+  S.busy = true; render();
+  try { location.href = (await aiFn({ action: "approve", allow, ...want })).redirect; if (!allow) S.dialog = null; }
+  catch (e) { S.aiAsk = { error: message(e) }; }
+  S.busy = false; render();
+}
+async function loadAiLinks() {
+  try { S.aiLinks = (await aiFn({ action: "list" })).links; } catch (e) { S.aiLinks = []; S.error = message(e); }
+  if (S.dialog === "gs-ai") render();
+}
+/** 피클처럼 MCP를 못 넣는 비서에게 붙여 넣을 말 (키는 따로 넣게 한다). */
+const aiPrompt = () => `내 모아 일정을 읽을 수 있게 연결해 줘.
+- 주소: ${AI_URL}/schedule (GET, 읽기 전용, JSON)
+- 인증: 요청 헤더 "Authorization: Bearer <키>"
+- 키는 채팅 말고 보안 카드로 물어보고, moa라는 이름의 비밀값으로 저장해 줘.
+- 날짜로 고르기: ?from=YYYY-MM-DD&to=YYYY-MM-DD (한국 시간). 낱말로 찾기: ?query=낱말. 완료한 것도 보기: ?include_done=true
+- 앞으로 내 일정이나 마감을 물어보면 이 주소에서 읽어서 답해 줘.`;
+function AiCard() {
+  const links = S.aiLinks;
+  const day = (t) => (t ? fmtDay(new Date(t).getTime()) : "");
+  return `<p class="sheet-desc">클로드·피클 같은 AI 비서가 내 모아 일정을 읽을 수 있어요. <b>읽기만</b> 되고, 일정을 바꾸거나 채팅을 볼 수는 없어요.</p>
+    <div class="ai-how"><b>클로드 (듀엣 포함)</b>
+      <p>클로드 → 맞춤 설정 → 커넥터 → 추가 → 웹에 아래 주소를 넣고, 모아 로그인 후 '허용'을 눌러 주세요.</p>
+      <code>${esc(AI_URL)}</code><button class="pill lite wide" data-act="ai-copy" data-v="url">주소 복사</button></div>
+    <div class="ai-how"><b>피클 등 다른 비서</b>
+      ${S.aiKey ? `<p>이 키는 지금만 보여요. 비서의 비밀값(보안 카드)에만 넣고, 다른 사람에게 보내지 마세요.</p>
+        <code>${esc(S.aiKey)}</code>
+        <div class="row2"><button class="pill filled" data-act="ai-copy" data-v="prompt">1. 부탁할 말 복사</button><button class="pill lite" data-act="ai-copy" data-v="key">2. 키 복사</button></div>
+        <p>먼저 '부탁할 말'을 비서에게 보내고, 비서가 키를 물어보면 키를 붙여 넣으세요.</p>`
+      : `<p>키를 만들어 비서에게 넣어 주면 돼요.</p><button class="pill lite wide" data-act="ai-key" ${S.busy ? "disabled" : ""}>키 만들기</button>`}</div>
+    <div><b class="field-label">연결된 비서</b>
+      ${!links ? `<p class="sheet-desc">불러오는 중…</p>` : !links.length ? `<p class="sheet-desc">아직 없어요.</p>`
+      : links.map((l) => `<div class="ai-link"><div><b>${esc(l.name)}</b><small>${day(l.created_at)} 연결 · ${l.last_used_at ? `${day(l.last_used_at)} 마지막 사용` : "아직 안 씀"}</small></div>
+        <button class="link danger" data-act="ai-revoke" data-id="${esc(l.id)}" ${S.busy ? "disabled" : ""}>끊기</button></div>`).join("")}</div>
+    <p class="link-note">비서가 읽은 일정은 그 회사의 방침에 따라 처리돼요. LMS에서 가져온 과제는 이 기기에만 있어서 비서에게 보이지 않아요.</p>`;
+}
+
 // ───────────── 채팅 신고·차단 (차단 목록은 이 브라우저에만, 내 계정별) ─────────────
 const REPORT_REASONS = ["스팸·광고", "욕설·괴롭힘", "음란·불법 정보", "기타"];
 const blockKey = () => "moa-blocks-" + (S.user?.uid || "");
@@ -693,6 +745,7 @@ async function startSession(user) {
   try {
     await ensureUserDoc(user);
     await loadGroups();
+    openAiRequest();
     if (!S.teams.length) { S.view = "team"; render(); return; }
     S.view = "main"; S.chatTeamId = S.team.id;
     // 알림을 눌러 들어왔으면 그 탭을 연다 (?tab=chat)
@@ -788,6 +841,7 @@ async function deleteAccount() {
   }
   await disablePush().catch(() => {});
   await lmsDisconnect();
+  await aiFn({ action: "revoke-all" }).catch((e) => console.warn("ai revoke", e)); // 실패해도 회원 정보가 없으면 서버가 읽지 못하게 막는다
   await deleteDoc(doc(db, "users", uid));
   try { await deleteUser(user); } catch (e) {
     if (String(e.code).includes("requires-recent-login")) throw userError("보안을 위해 로그아웃 후 다시 로그인한 다음, 바로 탈퇴해 주세요.");
@@ -1242,6 +1296,7 @@ function Groups(asTab = false) {
       ${setRow("이 기기 알림", S.pushState === "on" ? "켜짐" : S.pushState === "off" ? "꺼짐" : "", "push")}
       ${setRow("화면 모드", THEME_LABEL[themeMode()], "theme")}
       ${setRow("로그인 연결", [S.profile.googleLinked && "구글", S.profile.kakaoLinked && "카카오", S.profile.naverLinked && "네이버"].filter(Boolean).join(" · ") || "없음", "link")}
+      ${setRow("AI 비서 연결", "클로드·피클", "ai")}
       <button class="set-row" data-act="plans"><span>요금제</span><em class="accent">${esc(planLabel())}</em>${CHEVRON}</button>
       ${setRow("내 정보", S.profile.name, "info")}
     </div>
@@ -1427,7 +1482,7 @@ function Dialog() {
   // 그룹 화면 설정 창 (Figma 10 그룹: 목록을 누르면 뜨는 창)
   if (S.dialog.startsWith("gs-")) {
     const k = S.dialog.slice(3);
-    const title = { create: "새 그룹 만들기", join: "초대 코드로 참여", lms: "내 LMS 연결", push: "이 기기 알림", theme: "화면 모드", link: "로그인 연결", info: "내 정보" }[k] || "";
+    const title = { create: "새 그룹 만들기", join: "초대 코드로 참여", lms: "내 LMS 연결", push: "이 기기 알림", theme: "화면 모드", link: "로그인 연결", info: "내 정보", ai: "AI 비서 연결" }[k] || "";
     let body = "";
     if (k === "create") body = `<p class="sheet-desc">만든 사람이 리더가 돼요. 초대 코드로 팀원을 불러요.</p>
       <input class="input" id="g-new" maxlength="20" placeholder="예: 마케팅 팀플, 카페 알바">${titleInput("g-new-title")}
@@ -1437,6 +1492,7 @@ function Dialog() {
       <button class="pill filled arrow wide" data-act="group-join" ${S.busy ? "disabled" : ""}>참여하기</button>`;
     else if (k === "lms") body = LmsCard(true);
     else if (k === "push") body = PushCard(true);
+    else if (k === "ai") body = AiCard();
     else if (k === "theme") body = `<p class="sheet-desc">이 브라우저에서 모아를 밝게 볼지 어둡게 볼지 정해요.</p>
       <div class="theme-list">${["system", "light", "dark"].map((m) => `<button class="theme-opt ${themeMode() === m ? "on" : ""}" data-act="set-theme" data-v="${m}" aria-pressed="${themeMode() === m}"><span>${THEME_LABEL[m]}</span><i>${themeMode() === m ? icon("check", "currentColor", 3) : ""}</i></button>`).join("")}</div>`;
     else if (k === "info") body = `<div><label class="field-label" for="r-name">이름 (팀원들에게 보여요)</label><input class="input" id="r-name" maxlength="20" value="${esc(S.profile.name)}"></div>
@@ -1451,6 +1507,20 @@ function Dialog() {
       <div class="stack">${body}</div>
       ${S.error ? `<p class="error">${esc(S.error)}</p>` : ""}
     </div></div>`;
+  }
+  if (S.dialog === "ai-allow") {
+    const a = S.aiAsk || {};
+    if (a.error) return `<div class="scrim"><div class="dialog" data-stop><h3>연결하지 못했어요</h3><p>${esc(a.error)}</p>
+      <div class="actions"><button data-act="close-dialog">확인</button></div></div></div>`;
+    if (!a.host) return `<div class="scrim"><div class="dialog" data-stop><h3>AI 비서 연결</h3><p>연결 요청을 확인하고 있어요…</p></div></div>`;
+    return `<div class="scrim"><div class="dialog" data-stop><h3>내 일정을 읽게 할까요?</h3>
+      <div class="info-row"><span>비서</span><b>${esc(a.name)}</b></div>
+      <div class="info-row"><span>보내는 곳</span><b>${esc(a.host)}</b></div>
+      <div class="info-row"><span>모아 계정</span><b>${esc(S.profile?.email || S.profile?.name || "")}</b></div>
+      <p>허용하면 내 개인 일정과 내가 속한 그룹의 공지를 <b>읽을 수</b> 있어요. 일정을 바꾸거나 채팅을 볼 수는 없어요.</p>
+      <p style="color:var(--sub);font-size:13px">${a.local ? "이 컴퓨터에서 실행 중인 프로그램으로 보내요. 내가 방금 직접 연결을 시작했을 때만 허용하세요."
+        : "비서 이름은 상대가 적은 값이에요. '보내는 곳' 주소가 내가 쓰는 비서가 맞는지 확인하세요."} 언제든 설정 → AI 비서 연결에서 끊을 수 있어요.</p>
+      <div class="actions"><button style="color:var(--sub)" data-act="ai-deny" ${S.busy ? "disabled" : ""}>거절</button><button data-act="ai-allow" ${S.busy ? "disabled" : ""}>허용</button></div></div></div>`;
   }
   if (S.dialog === "find-id") {
     // 모아 아이디는 가입한 이메일. 다른 사람 계정을 알아낼 수 없게 서버 조회는 하지 않는다
@@ -1616,6 +1686,7 @@ $app.addEventListener("click", async (ev) => {
       break;
     case "gsheet":
       S.dialog = "gs-" + v; S.error = null; S.lmsMsg = null; render();
+      if (v === "ai") { S.aiKey = null; S.aiLinks = null; render(); loadAiLinks(); }
       if (v === "push") pushStatus().then((s) => { S.pushState = s; if (S.dialog === "gs-push") render(); }).catch(() => {});
       if (v === "create") document.getElementById("g-new")?.focus();
       if (v === "join") document.getElementById("g-code")?.focus();
@@ -1623,6 +1694,13 @@ $app.addEventListener("click", async (ev) => {
     case "set-theme":
       try { if (v === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, v); } catch {}
       applyTheme(v); render(); break;
+    case "ai-allow": answerAiRequest(true); break;
+    case "ai-deny": answerAiRequest(false); break;
+    case "ai-key": run(async () => { S.aiKey = (await aiFn({ action: "create-key", name: "개인 키" })).key; await loadAiLinks(); }); break;
+    case "ai-revoke": { const id = el.dataset.id; run(async () => { await aiFn({ action: "revoke", id }); await loadAiLinks(); toast("연결을 끊었어요"); }); break; }
+    case "ai-copy":
+      navigator.clipboard.writeText(v === "url" ? AI_URL : v === "key" ? S.aiKey : aiPrompt()).then(() => toast("복사했어요"), () => toast("복사하지 못했어요. 길게 눌러 직접 복사해 주세요."));
+      break;
     case "ask-delete": S.dialog = "delete-account"; render(); break;
     case "delete-yes":
       S.busy = true; render();
@@ -1943,4 +2021,6 @@ setInterval(() => {
 getRedirectResult(auth).then((r) => r && ensureUserDoc(r.user)).catch((e) => { S.error = message(e); });
 onAuthStateChanged(auth, (u) => startSession(u));
 finishSocial();
+// AI 비서 연결 요청으로 들어왔으면 소개 화면을 건너뛰고 로그인부터 (로그인하면 허용 창이 뜬다)
+try { if (sessionStorage.getItem(AI_WANT)) { showApp(); S.error = "모아에 로그인하면 AI 비서 연결을 이어서 할 수 있어요."; } } catch { /* 저장 불가 */ }
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

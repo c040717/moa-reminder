@@ -1,6 +1,6 @@
 // 앱 껍데기(화면 파일)만 저장해 두어 다음에 더 빨리 열리게 한다.
 // 일정·채팅 데이터는 Firebase가 따로 관리하므로 여기서 건드리지 않는다.
-const CACHE = "moa-v35";
+const CACHE = "moa-v36";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "moa.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
@@ -37,7 +37,7 @@ self.addEventListener("notificationclick", (e) => {
 // 같은 사이트의 화면 파일: 인터넷에서 새로 받고, 안 되면 저장해 둔 것을 쓴다
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname === "/connect") return; // AI 연결 요청 주소는 저장하지 않는다
   e.respondWith(
     fetch(e.request).then((res) => {
       const copy = res.clone();
