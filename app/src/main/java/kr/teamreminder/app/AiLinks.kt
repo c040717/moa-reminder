@@ -59,7 +59,7 @@ object AiLinks {
             내 모아 일정을 읽을 수 있게 연결해 줘.
             - 주소: $url/schedule (GET, 읽기 전용, JSON)
             - 인증: 요청 헤더 "Authorization: Bearer <키>"
-            - 키는 채팅 말고 보안 카드로 물어보고, moa라는 이름의 비밀값으로 저장해 줘.
+            - 키는 채팅 말고 보안 입력칸(보안 카드 등)으로 물어보고, moa라는 이름의 비밀값으로 저장해 줘.
             - 날짜로 고르기: ?from=YYYY-MM-DD&to=YYYY-MM-DD (한국 시간). 낱말로 찾기: ?query=낱말. 완료한 것도 보기: ?include_done=true
             - 앞으로 내 일정이나 마감을 물어보면 이 주소에서 읽어서 답해 줘.
         """.trimIndent()
@@ -138,18 +138,19 @@ fun ColumnScope.AiLinksCard() {
     LaunchedEffect(Unit) { run { links = AiLinks.list() } }
 
     Text(
-        "클로드·피클 같은 AI 비서가 내 모아 일정을 읽을 수 있어요. 읽기만 되고, 일정을 바꾸거나 채팅을 볼 수는 없어요.",
+        "챗GPT(닷츠), 클로드(듀엣), 뮤즈, 그록(그록봇), 제미나이, MOMO, 피클 등 쓰고 있는 AI 비서에 내 모아 일정을 연결해 보세요. 외부 서비스 연결을 지원하는 비서면 돼요. 읽기만 되고, 일정을 바꾸거나 채팅을 볼 수는 없어요.",
         fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Sub,
     )
-    HowBox("클로드 (듀엣 포함)") {
-        HowText("클로드 → 맞춤 설정 → 커넥터 → 추가 → 웹에 아래 주소를 넣고, 모아 로그인 후 '허용'을 눌러 주세요.")
+    HowBox("방법 1. 커넥터로 연결") {
+        HowText("챗GPT·클로드·그록·제미나이처럼 커넥터(MCP)를 직접 추가할 수 있는 비서용이에요. 비서의 웹 설정에서 커넥터(플러그인·연결된 앱) 메뉴를 열어 아래 주소를 추가하고, 모아 로그인 후 '허용'을 눌러 주세요.")
         Mono(AiLinks.url)
         PillButton("주소 복사", onClick = { copy(AiLinks.url) }, modifier = Modifier.fillMaxWidth())
+        HowText("요금제나 지역, 언어에 따라 이 메뉴가 없을 수 있어요. 그럴 땐 방법 2를 써 보세요.")
     }
-    HowBox("피클 등 다른 비서") {
+    HowBox("방법 2. 키로 연결") {
         val k = key
         if (k == null) {
-            HowText("키를 만들어 비서에게 넣어 주면 돼요.")
+            HowText("뮤즈·피클처럼 대화로 연결을 부탁하는 비서나, 커넥터 메뉴가 없는 비서용이에요. 키를 만들어 비서에게 넣어 주면 돼요. 인터넷 주소를 읽을 수 있는 비서여야 해요.")
             PillButton("키 만들기", enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 run {
                     key = AiLinks.createKey()
@@ -157,7 +158,7 @@ fun ColumnScope.AiLinksCard() {
                 }
             })
         } else {
-            HowText("이 키는 지금만 보여요. 비서의 비밀값(보안 카드)에만 넣고, 다른 사람에게 보내지 마세요.")
+            HowText("이 키는 지금만 보여요. 비서의 비밀값(보안 입력칸)에만 넣고, 다른 사람에게 보내지 마세요.")
             Mono(k)
             PillButton("1. 부탁할 말 복사", onClick = { copy(AiLinks.prompt) }, modifier = Modifier.fillMaxWidth(), filled = true)
             PillButton("2. 키 복사", onClick = { copy(k, secret = true) }, modifier = Modifier.fillMaxWidth())

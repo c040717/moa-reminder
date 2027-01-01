@@ -1,7 +1,6 @@
 package kr.teamreminder.app
 
 import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -108,6 +107,7 @@ class QuickMemoActivity : ComponentActivity() {
         var text by remember { mutableStateOf("") }
         var day by remember { mutableStateOf(LocalDate.now()) }
         var time by remember { mutableStateOf<LocalTime?>(null) }
+        var pickTime by remember { mutableStateOf(false) }
         val focus = remember { FocusRequester() }
         val today = LocalDate.now()
 
@@ -169,10 +169,10 @@ class QuickMemoActivity : ComponentActivity() {
                             PillButton("18:00", onClick = { time = LocalTime.of(18, 0) }, filled = time == LocalTime.of(18, 0))
                             val custom = time != null && time != LocalTime.of(9, 0) && time != LocalTime.of(18, 0)
                             PillButton(if (custom) Fmt.hm(time!!) else "직접 고르기", onClick = {
-                                val t = time ?: LocalTime.of(14, 0)
-                                TimePickerDialog(this@QuickMemoActivity, { _, h, m -> time = LocalTime.of(h, m) }, t.hour, t.minute, true).show()
+                                pickTime = true
                             }, filled = custom)
                         }
+                        if (pickTime) TimeDialog(time ?: LocalTime.of(14, 0), onDismiss = { pickTime = false }) { time = it; pickTime = false }
                         Text("시간을 안 고르면 그날 밤 11:59 마감이에요. 나만 보는 일정으로 들어가요.", fontSize = 12.sp, color = Ui.Sub)
                         PillButton("저장", onClick = { save(text, day, time) }, modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, enabled = text.isNotBlank())
                     }

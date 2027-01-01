@@ -70,7 +70,8 @@ object TeamTasks {
     }.sortedBy { it.dueAt }
 
     private fun toTask(d: DocumentSnapshot, uid: String, teamId: String): Task? {
-        val due = d.getLong("dueAt") ?: return null
+        // dueAt이 null로 적혀 있으면 마감 없는 일정, 칸 자체가 없으면 잘못된 문서
+        val due = d.getLong("dueAt") ?: if (d.contains("dueAt") && d.get("dueAt") == null) NO_DUE else return null
         val doneBy = d.get("doneBy") as? Map<*, *>
         val myDoneAt = doneBy?.get(uid) as? Long
         return Task(
@@ -100,7 +101,7 @@ object TeamTasks {
     fun save(teamId: String, t: Task, onError: (Exception) -> Unit) {
         col(teamId).document(t.id).set(
             mapOf(
-                "title" to t.title, "dueAt" to t.dueAt, "category" to t.category.key,
+                "title" to t.title, "dueAt" to t.dueAt.takeIf { t.hasDue }, "category" to t.category.key,
                 "place" to t.place, "todo" to t.todo, "submitTo" to t.submitTo, "memo" to t.memo,
                 "createdBy" to t.createdBy, "shared" to t.shared,
                 // 직접 만든 카테고리는 이름·아이콘까지 일정에 같이 적는다 (기본이면 비운다)

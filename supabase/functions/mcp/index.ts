@@ -150,7 +150,7 @@ async function fsTasks(teamId: string, field: string, value: Any): Promise<Recor
 
 // ───────────── 내 일정 ─────────────
 type Item = {
-  title: string; due: string; due_text: string; overdue: boolean; done: boolean; category: string;
+  title: string; due: string | null; due_text: string; overdue: boolean; done: boolean; category: string;
   group: string; type: string; place?: string; todo?: string; submit_to?: string; memo?: string;
 };
 const CATS: Record<string, string> = { assignment: "과제", meeting: "미팅", activity: "대외활동", lecture: "강의 시청", etc: "기타" };
@@ -163,6 +163,8 @@ function kstText(t: number) {
   return `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 (${WD[d.getUTCDay()]}) ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
 }
 
+// 마감이 없는 개인 일정의 dueAt 자리값(2200년, 앱·웹과 같음). Firestore에는 dueAt: null로 들어 있다
+const NO_DUE = 7258118400000;
 type Raw = { dueAt: number; doneAt: number | null; item: Item };
 const cache = new Map<string, { at: number; data: { items: Raw[]; groups: string[] } }>();
 
@@ -191,21 +193,22 @@ async function loadSchedule(uid: string): Promise<{ items: Raw[]; groups: string
     const group = str(team.name, 60) || "그룹";
     groups.push(group);
     for (const t of new Map([...shared, ...mine].map((x) => [x.id, x])).values()) {
-      if (typeof t.dueAt !== "number" || t.deletedAt != null) continue;
+      if ((typeof t.dueAt !== "number" && t.dueAt !== null) || t.deletedAt != null) continue; // null = 마감 없음, 칸이 없으면 잘못된 문서
+      const dueAt: number = t.dueAt ?? NO_DUE;
       if (t.shared !== true && t.createdBy !== uid) continue; // 규칙과 같은 조건을 한 번 더
       const at = t.doneBy?.[uid];
       const doneAt = typeof at === "number" ? at : null;
       if (doneAt != null && now - doneAt >= RETENTION) continue; // 앱처럼 완료 후 7일까지만
       const item: Item = {
-        title: str(t.title, 200), due: kstIso(t.dueAt), due_text: kstText(t.dueAt),
-        overdue: doneAt == null && t.dueAt < now, done: doneAt != null,
+        title: str(t.title, 200), due: t.dueAt == null ? null : kstIso(dueAt), due_text: t.dueAt == null ? "마감 없음" : kstText(dueAt),
+        overdue: doneAt == null && dueAt < now, done: doneAt != null,
         category: str(t.catLabel, 20) || CATS[t.category] || "기타", group, type: t.shared === true ? "팀 공지" : "개인 일정",
       };
       if (t.place) item.place = str(t.place, 300);
       if (t.todo) item.todo = str(t.todo, 1000);
       if (t.submitTo) item.submit_to = str(t.submitTo, 300);
       if (t.memo) item.memo = str(t.memo, 1000);
-      items.push({ dueAt: t.dueAt, doneAt, item });
+      items.push({ dueAt, doneAt, item });
     }
   }));
   items.sort((a, b) => a.dueAt - b.dueAt);
@@ -233,7 +236,7 @@ async function schedule(link: Link, a: Record<string, unknown>) {
   const all = await loadSchedule(link.uid);
   if (!all) { await must(db.from("moa_ai_links").delete().eq("uid", link.uid)); return null; } // 탈퇴한 계정
   const found = all.items.filter((x) =>
-    (withDone || x.doneAt == null) && (from == null || x.dueAt >= from) && (to == null || x.dueAt < to + 86400_000)
+    (withDone || x.doneAt == null) && ((from == null && to == null) || x.dueAt !== NO_DUE) && (from == null || x.dueAt >= from) && (to == null || x.dueAt < to + 86400_000)
     && (!g || x.item.group.toLowerCase().includes(g))
     && (!q || [x.item.title, x.item.category, x.item.place, x.item.todo, x.item.submit_to, x.item.memo].some((s) => s?.toLowerCase().includes(q))));
   return {
@@ -434,7 +437,7 @@ const TOOLS = [{
   name: "list_schedule",
   title: "모아 일정 보기",
   description: "사용자의 모아 일정(과제·미팅·대외활동 등 개인 일정과 팀 공지)을 마감이 빠른 순서로 돌려줘요. "
-    + "조건을 비우면 아직 끝내지 않은 일정 전부(마감이 지난 것은 overdue: true)를 줘요. 날짜는 모두 한국 시간이에요. "
+    + "조건을 비우면 아직 끝내지 않은 일정 전부(마감이 지난 것은 overdue: true, 마감이 없는 것은 due: null)를 줘요. 날짜로 고르면 마감이 없는 일정은 빠져요. 날짜는 모두 한국 시간이에요. "
     + "학교 LMS에서 가져온 과제는 들어 있지 않아요.",
   inputSchema: {
     type: "object", additionalProperties: false,

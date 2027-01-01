@@ -108,8 +108,14 @@ const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const fmtDay = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]})`; };
 const pad = (n) => String(n).padStart(2, "0");
 const fmtTime = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const fmtDate = (ms) => `${fmtDay(ms)} ${fmtTime(ms)}`;
+/** "13:05" → "오후 1:05" */
+const ampm = (t) => { const [h, m] = t.split(":").map(Number); return `${h < 12 ? "오전" : "오후"} ${(h + 11) % 12 + 1}:${pad(m)}`; };
+/** 마감이 없는 개인 일정의 dueAt 자리값(2200년, 앱의 NO_DUE와 같음). 마감순으로 세우면 맨 뒤로 간다. 서버에는 dueAt: null로 저장한다. */
+const NO_DUE = 7258118400000;
+const hasDue = (t) => t.dueAt !== NO_DUE;
+const fmtDate = (ms) => (ms === NO_DUE ? "마감 없음" : `${fmtDay(ms)} ${fmtTime(ms)}`);
 function remaining(due, now) {
+  if (due === NO_DUE) return "마감 없음";
   const diff = due - now, min = Math.floor(diff / 60000);
   if (diff < 0) return "마감 지남";
   if (min < 60) return `${min}분 남음`;
@@ -163,13 +169,14 @@ function groupLabel() {
 }
 function toTask(d, uid, teamId) {
   const x = d.data();
-  if (typeof x.dueAt !== "number") return null;
+  // dueAt이 null로 적혀 있으면 마감 없는 일정, 칸 자체가 없으면 잘못된 문서
+  if (typeof x.dueAt !== "number" && x.dueAt !== null) return null;
   const doneBy = x.doneBy || {};
   const myDone = doneBy[uid];
   const base = DEFAULT_CATS.find((c) => c.key === x.category) || DEFAULT_CATS[4];
   const cat = x.catKey && String(x.catKey).startsWith("c_") ? { key: x.catKey, label: x.catLabel || "", icon: x.catIcon || "etc" } : base;
   return {
-    id: d.id, title: x.title || "", dueAt: x.dueAt, done: myDone != null, doneAt: myDone ?? null,
+    id: d.id, title: x.title || "", dueAt: x.dueAt ?? NO_DUE, done: myDone != null, doneAt: myDone ?? null,
     category: x.category || "etc", cat, place: x.place || "", todo: x.todo || "", submitTo: x.submitTo || "", memo: x.memo || "",
     deletedAt: x.deletedAt ?? null, createdBy: x.createdBy || "", shared: x.shared === true, teamId,
     doneUids: Object.keys(doneBy),
@@ -236,22 +243,23 @@ async function loadAiLinks() {
 const aiPrompt = () => `내 모아 일정을 읽을 수 있게 연결해 줘.
 - 주소: ${AI_URL}/schedule (GET, 읽기 전용, JSON)
 - 인증: 요청 헤더 "Authorization: Bearer <키>"
-- 키는 채팅 말고 보안 카드로 물어보고, moa라는 이름의 비밀값으로 저장해 줘.
+- 키는 채팅 말고 보안 입력칸(보안 카드 등)으로 물어보고, moa라는 이름의 비밀값으로 저장해 줘.
 - 날짜로 고르기: ?from=YYYY-MM-DD&to=YYYY-MM-DD (한국 시간). 낱말로 찾기: ?query=낱말. 완료한 것도 보기: ?include_done=true
 - 앞으로 내 일정이나 마감을 물어보면 이 주소에서 읽어서 답해 줘.`;
 function AiCard() {
   const links = S.aiLinks;
   const day = (t) => (t ? fmtDay(new Date(t).getTime()) : "");
-  return `<p class="sheet-desc">클로드·피클 같은 AI 비서가 내 모아 일정을 읽을 수 있어요. <b>읽기만</b> 되고, 일정을 바꾸거나 채팅을 볼 수는 없어요.</p>
-    <div class="ai-how"><b>클로드 (듀엣 포함)</b>
-      <p>클로드 → 맞춤 설정 → 커넥터 → 추가 → 웹에 아래 주소를 넣고, 모아 로그인 후 '허용'을 눌러 주세요.</p>
-      <code>${esc(AI_URL)}</code><button class="pill lite wide" data-act="ai-copy" data-v="url">주소 복사</button></div>
-    <div class="ai-how"><b>피클 등 다른 비서</b>
-      ${S.aiKey ? `<p>이 키는 지금만 보여요. 비서의 비밀값(보안 카드)에만 넣고, 다른 사람에게 보내지 마세요.</p>
+  return `<p class="sheet-desc">챗GPT(닷츠), 클로드(듀엣), 뮤즈, 그록(그록봇), 제미나이, MOMO, 피클 등 쓰고 있는 AI 비서에 내 모아 일정을 연결해 보세요. 외부 서비스 연결을 지원하는 비서면 돼요. <b>읽기만</b> 되고, 일정을 바꾸거나 채팅을 볼 수는 없어요.</p>
+    <div class="ai-how"><b>방법 1. 커넥터로 연결</b>
+      <p>챗GPT·클로드·그록·제미나이처럼 커넥터(MCP)를 직접 추가할 수 있는 비서용이에요. 비서의 웹 설정에서 커넥터(플러그인·연결된 앱) 메뉴를 열어 아래 주소를 추가하고, 모아 로그인 후 '허용'을 눌러 주세요.</p>
+      <code>${esc(AI_URL)}</code><button class="pill lite wide" data-act="ai-copy" data-v="url">주소 복사</button>
+      <p>요금제나 지역, 언어에 따라 이 메뉴가 없을 수 있어요. 그럴 땐 방법 2를 써 보세요.</p></div>
+    <div class="ai-how"><b>방법 2. 키로 연결</b>
+      ${S.aiKey ? `<p>이 키는 지금만 보여요. 비서의 비밀값(보안 입력칸)에만 넣고, 다른 사람에게 보내지 마세요.</p>
         <code>${esc(S.aiKey)}</code>
         <div class="row2"><button class="pill filled" data-act="ai-copy" data-v="prompt">1. 부탁할 말 복사</button><button class="pill lite" data-act="ai-copy" data-v="key">2. 키 복사</button></div>
         <p>먼저 '부탁할 말'을 비서에게 보내고, 비서가 키를 물어보면 키를 붙여 넣으세요.</p>`
-      : `<p>키를 만들어 비서에게 넣어 주면 돼요.</p><button class="pill lite wide" data-act="ai-key" ${S.busy ? "disabled" : ""}>키 만들기</button>`}</div>
+      : `<p>뮤즈·피클처럼 대화로 연결을 부탁하는 비서나, 커넥터 메뉴가 없는 비서용이에요. 키를 만들어 비서에게 넣어 주면 돼요. 인터넷 주소를 읽을 수 있는 비서여야 해요.</p><button class="pill lite wide" data-act="ai-key" ${S.busy ? "disabled" : ""}>키 만들기</button>`}</div>
     <div><b class="field-label">연결된 비서</b>
       ${!links ? `<p class="sheet-desc">불러오는 중…</p>` : !links.length ? `<p class="sheet-desc">아직 없어요.</p>`
       : links.map((l) => `<div class="ai-link"><div><b>${esc(l.name)}</b><small>${day(l.created_at)} 연결 · ${l.last_used_at ? `${day(l.last_used_at)} 마지막 사용` : "아직 안 씀"}</small></div>
@@ -387,7 +395,8 @@ async function disablePush() {
 }
 /** 일정 저장·복원 때 마감 알림 예약 (웹 푸시를 켠 사람들에게 하루 전·1시간 전). */
 // category: 대외활동이면 서버가 마감 3일 전 알림도 예약한다
-const scheduleDue = (t) => t.teamId && pushFn({ action: "schedule", teamId: t.teamId, taskId: t.id, title: t.title, dueAt: t.dueAt, shared: !!t.shared, category: t.category || "" });
+// 마감이 없으면 예약할 시각도 없으니, 전에 예약한 것만 지운다
+const scheduleDue = (t) => t.teamId && pushFn(!hasDue(t) ? { action: "cancel", teamId: t.teamId, taskId: t.id } : { action: "schedule", teamId: t.teamId, taskId: t.id, title: t.title, dueAt: t.dueAt, shared: !!t.shared, category: t.category || "" });
 /** 대외활동 관심 분야를 알림 서버에 맞춰 둔다 ("관심 분야 새 공고" 알림용) */
 const syncInterests = (fields) => pushFn({ action: "interests", fields });
 function visible(list) {
@@ -892,7 +901,7 @@ function render() {
   else if (S.view === "team") html = TeamSetup();
   else html = Main();
   $app.innerHTML = html + Dialog();
-  mountAds();
+  mountAds(); mountWheels();
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus(); if (caret != null && el.setSelectionRange) try { el.setSelectionRange(caret, caret); } catch {} } }
 }
 
@@ -1080,6 +1089,10 @@ function Activities() {
   if (S.acts.at === 0 && !S.acts.loading && !S.acts.error) setTimeout(() => loadActs(), 0);
   const mine = S.profile?.interests || [];
   const list = S.acts.items.filter((a) => !mine.length || (a.fields || []).some((f) => mine.includes(f)));
+  // 처음엔 새로 올라온 공고부터 (마감순으로만 두면 새 공고가 뒤로 묻혀 업데이트가 안 되는 것처럼 보였다)
+  const byDue = S.acts.sort === "due";
+  if (!byDue) list.sort((a, b) => String(b.addedAt || "").localeCompare(String(a.addedAt || "")));
+  const updated = S.acts.items.reduce((m, a) => ((a.addedAt || "") > m ? a.addedAt : m), "");
   const newCut = today() - 3 * DAY;
   const cards = list.map((a, i) => {
     // 4번째 카드 뒤, 그다음 8개마다 광고 자리
@@ -1105,6 +1118,8 @@ function Activities() {
   return `<section class="content acts">
     <div class="act-intro"><h2>관심 분야</h2><p>${mine.length ? `${mine.length}개 분야 공고 ${list.length}개` : "고르면 그 분야 공고만 보이고, 새 공고를 알려 드려요"}</p></div>
     <div class="chips act-chips">${ACT_FIELDS.map((f) => `<button class="chip ${mine.includes(f) ? "on" : "lite"}" data-act="interest" data-v="${esc(f)}" aria-pressed="${mine.includes(f)}">${esc(f)}</button>`).join("")}</div>
+    ${updated ? `<p class="hint" style="margin:0 2px 8px">${Number(updated.slice(5, 7))}월 ${Number(updated.slice(8, 10))}일 업데이트 · 새 공고 ${list.filter((a) => a.addedAt === updated).length}개</p>
+    <div class="segctl" style="margin-bottom:12px"><button class="${byDue ? "" : "on"}" data-act="acts-sort" data-v="new">새로 올라온 순</button><button class="${byDue ? "on" : ""}" data-act="acts-sort" data-v="due">마감 빠른 순</button></div>` : ""}
     ${body}
   </section>`;
 }
@@ -1182,6 +1197,7 @@ function List() {
   const day = S.listDay != null && S.listDay >= t0 && S.listDay <= last ? S.listDay : null;
   const active = S.tasks.filter(isActive);
   const byDay = new Map();
+  const noDue = active.filter((t) => !hasDue(t));
   for (const t of active) {
     const d = Math.max(dayOf(t.dueAt), t0);
     if (d > last) continue;
@@ -1211,21 +1227,26 @@ function List() {
     ${near.map(([d, list]) => DayBox(d, list, true)).join("")}
     ${day == null && later.length ? `<div class="week-head">이번 주 <b>${weekRest}</b></div>` : ""}
     ${later.map(([d, list]) => DayBox(d, list, true)).join("")}
+    ${day == null && noDue.length ? `<div class="week-head">마감 없는 일정 <b>${noDue.length}</b></div>
+      <div class="dbox boxed"><div class="rows">${noDue.map((t) => TaskLine(t, null)).join("")}</div></div>` : ""}
   </section>`;
+}
+
+/** 일정 한 줄. d는 그 줄이 놓인 날짜이고, 마감 없는 일정이면 null. 꾹 누르면 삭제를 묻는다(아래 longPress). */
+function TaskLine(t, d) {
+  const sub = (t.fromLms ? [t.course, t.cat.label] : [shownIds().length > 1 ? teamName(t.teamId) : "", t.cat.label, t.place]).filter(Boolean).join(" · ");
+  const hot = t.dueAt < Date.now() ? "hot" : d === today() ? "today" : "";
+  return `<div class="trow" data-act="open" data-id="${esc(t.id)}">
+      <button class="check" data-act="complete" data-id="${esc(t.id)}" aria-label="완료"></button>
+      <div class="info"><div class="t"><span>${esc(t.title)}</span>${t.shared ? `<em class="otag">공지</em>` : ""}${t.fromLms ? `<em class="gtag">LMS</em>` : ""}</div><div class="s">${esc(sub)}</div></div>
+      ${d == null ? "" : `<span class="when ${hot}">${dayOf(t.dueAt) === d ? fmtTime(t.dueAt) : `${new Date(t.dueAt).getMonth() + 1}/${new Date(t.dueAt).getDate()} 지남`}</span>`}</div>`;
 }
 
 /** 하루치 일정 (v5). boxed면 날짜마다 박스(홈), 아니면 줄만(달력). 왼쪽 큰 날짜 · 오른쪽 일정들. */
 function DayBox(d, list, boxed) {
-  const t0 = today(), isT = d === t0, dd = new Date(d), now = Date.now();
+  const t0 = today(), isT = d === t0, dd = new Date(d);
   const lbl = isT ? "오늘" : d === t0 + DAY ? "내일" : "";
-  const rows = list.map((t) => {
-    const sub = (t.fromLms ? [t.course, t.cat.label] : [shownIds().length > 1 ? teamName(t.teamId) : "", t.cat.label, t.place]).filter(Boolean).join(" · ");
-    const hot = t.dueAt < now ? "hot" : isT ? "today" : "";
-    return `<div class="trow" data-act="open" data-id="${esc(t.id)}">
-      <button class="check" data-act="complete" data-id="${esc(t.id)}" aria-label="완료"></button>
-      <div class="info"><div class="t"><span>${esc(t.title)}</span>${t.shared ? `<em class="otag">공지</em>` : ""}${t.fromLms ? `<em class="gtag">LMS</em>` : ""}</div><div class="s">${esc(sub)}</div></div>
-      <span class="when ${hot}">${dayOf(t.dueAt) === d ? fmtTime(t.dueAt) : `${new Date(t.dueAt).getMonth() + 1}/${new Date(t.dueAt).getDate()} 지남`}</span></div>`;
-  }).join("");
+  const rows = list.map((t) => TaskLine(t, d)).join("");
   return `<div class="dbox ${boxed ? "boxed" : ""} ${isT ? "today" : ""}"><div class="dcol"><div><b>${dd.getDate()}</b><span>${WD[dd.getDay()]}</span></div>${lbl ? `<div class="lbl">${lbl}</div>` : ""}</div>
     <div class="rows">${rows}</div></div>`;
 }
@@ -1296,7 +1317,7 @@ function Groups(asTab = false) {
       ${setRow("이 기기 알림", S.pushState === "on" ? "켜짐" : S.pushState === "off" ? "꺼짐" : "", "push")}
       ${setRow("화면 모드", THEME_LABEL[themeMode()], "theme")}
       ${setRow("로그인 연결", [S.profile.googleLinked && "구글", S.profile.kakaoLinked && "카카오", S.profile.naverLinked && "네이버"].filter(Boolean).join(" · ") || "없음", "link")}
-      ${setRow("AI 비서 연결", "클로드·피클", "ai")}
+      ${setRow("AI 비서 연결", "챗GPT·클로드 등", "ai")}
       <button class="set-row" data-act="plans"><span>요금제</span><em class="accent">${esc(planLabel())}</em>${CHEVRON}</button>
       ${setRow("내 정보", S.profile.name, "info")}
     </div>
@@ -1349,16 +1370,18 @@ function Form(t) {
   // LMS 항목은 제목·마감을 LMS가 정하므로 읽기 전용
   const locked = t != null && (t.fromLms || !canEdit(t));
   if (!S.draft || S.draft.id !== (t ? t.id : "new")) {
-    const base = t ? new Date(t.dueAt) : new Date((S.tab === "calendar" ? S.calDay : today() + DAY) + 23 * 3600000 + 59 * 60000);
+    const base = t && hasDue(t) ? new Date(t.dueAt) : new Date((S.tab === "calendar" ? S.calDay : today() + DAY) + 23 * 3600000 + 59 * 60000);
     const shown = shownIds();
     S.draft = {
       teamId: t ? t.teamId : (shown.includes(S.team?.id) ? S.team.id : shown[0] || S.team?.id),
       id: t ? t.id : "new", cat: t ? t.cat : DEFAULT_CATS[0], shared: t ? t.shared : false, title: t?.title || "",
       date: `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}`, time: `${pad(base.getHours())}:${pad(base.getMinutes())}`,
+      noDue: t ? !hasDue(t) : false,
       place: t?.place || "", todo: t?.todo || "", submitTo: t?.submitTo || "", memo: t?.memo || "",
     };
   }
   const d = S.draft;
+  const noDue = d.noDue && !d.shared; // 팀 공지는 마감이 있어야 알림이 간다
   const mine = S.profile.categories || [];
   let choices = [...DEFAULT_CATS, ...mine];
   if (!choices.some((c) => c.key === d.cat.key)) choices.push(d.cat);
@@ -1382,10 +1405,12 @@ function Form(t) {
         <div class="segctl"><button class="${d.shared ? "" : "on"}" data-act="set-shared" data-v="" ${dis}>나만 보기</button><button class="${d.shared ? "on" : ""}" data-act="set-shared" data-v="1" ${dis}>${esc(teamName(d.teamId) || "팀")}에 공지</button></div>
         <p class="hint">${d.shared ? "팀원 전체에게 보이고 알림이 가요." : "나만 보는 개인 일정이에요."}</p></div>`}
       ${t?.shared ? teamCheck(t) : ""}
-      <div><div class="field-label row-label"><span>${t?.fromLms ? "마감" : "언제까지"}</span><b>${fmtDay(new Date(d.date + "T00:00").getTime())}</b></div>
+      <div><div class="field-label row-label"><span>${t?.fromLms ? "마감" : "언제까지"}</span><b>${noDue ? "마감 없음" : fmtDay(new Date(d.date + "T00:00").getTime())}</b></div>
         ${locked ? "" : `<div class="days pick">${Array.from({ length: 7 }, (_, i) => { const x = new Date(today() + i * DAY + 3600000); const v = `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
-          return `<button type="button" class="pday ${v === d.date ? "on" : ""}" data-act="pick-date" data-v="${v}"><small class="${x.getDay() === 0 ? "sun" : ""}">${i === 0 ? "오늘" : WD[x.getDay()]}</small><b>${x.getDate()}</b></button>`; }).join("")}</div>`}
-        <div class="row2" style="margin-top:8px"><input class="input" type="date" id="f-date" data-f="date" value="${d.date}" aria-label="다른 날짜" ${dis}><input class="input" type="time" id="f-time" data-f="time" value="${d.time}" aria-label="시간" ${dis}></div></div>
+          return `<button type="button" class="pday ${!noDue && v === d.date ? "on" : ""}" data-act="pick-date" data-v="${v}"><small class="${x.getDay() === 0 ? "sun" : ""}">${i === 0 ? "오늘" : WD[x.getDay()]}</small><b>${x.getDate()}</b></button>`; }).join("")}</div>`}
+        <div class="row2" style="margin-top:8px"><input class="input" type="date" id="f-date" data-f="date" value="${d.date}" aria-label="다른 날짜" ${dis || (noDue ? "disabled" : "")}><button type="button" class="input time-btn" data-act="time-open" aria-label="시간 ${ampm(d.time)}, 바꾸기" ${dis || (noDue ? "disabled" : "")}>${ampm(d.time)}</button></div>
+        ${d.shared || t?.fromLms ? "" : `<button type="button" class="chip ${noDue ? "on" : "lite"}" style="margin-top:8px" data-act="no-due" aria-pressed="${noDue}" ${dis}>마감 없음</button>
+          ${noDue ? `<p class="hint">홈 맨 아래 '마감 없는 일정'에 모여요. 마감 알림은 가지 않아요.</p>` : ""}`}</div>
       ${t?.fromLms ? "" : `${fld("f-place", "장소", d.place, "예: 과학도서관 스터디룸")}
       ${fld("f-todo", "해야 할 일", d.todo, "준비물, 할 일 순서 등", true)}
       ${fld("f-submitTo", "제출 장소", d.submitTo, "예: LMS 과제함, 이메일, 교수님 연구실")}
@@ -1601,6 +1626,14 @@ function Dialog() {
       <div class="actions"><button data-act="close-dialog">취소</button><button style="color:var(--danger)" data-act="delete-yes" ${S.busy ? "disabled" : ""}>탈퇴하기</button></div>
     </div></div>`;
   }
+  if (S.dialog === "del-task") {
+    const t = S.tasks.find((x) => x.id === S.delId);
+    return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
+      <h3>이 일정을 삭제할까요?</h3><p style="font-size:14px;line-height:21px"><b>${esc(t?.title)}</b><br>${t?.shared ? "팀원 모두의 목록에서 사라져요. " : ""}휴지통에서 7일 안에 되돌릴 수 있어요.</p>
+      <div class="actions"><button data-act="close-dialog">취소</button><button style="color:var(--danger)" data-act="del-yes">삭제</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "time") return TimeDialog();
   if (S.dialog === "purge") {
     const t = S.tasks.find((x) => x.id === S.purgeId);
     return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
@@ -1618,6 +1651,85 @@ async function run(fn) {
   S.busy = false; render();
 }
 const val = (id) => (document.getElementById(id)?.value || "");
+
+// ───── 시간 고르기: 오전·오후 / 시 / 분(5분 단위) 세 칸을 굴려 고르고, 더 촘촘한 시간은 직접 적는다 (앱 TimePicker.kt와 같음) ─────
+const TP_ROW = 44;
+function openTime(t) {
+  const [h, m] = t.split(":").map(Number);
+  // 지금 값이 5분 단위가 아니면(예: 59분) 그 값도 목록에 끼워, 창을 열기만 해도 시간이 바뀌는 일이 없게 한다
+  S.tp = { pm: h < 12 ? 0 : 1, h: (h + 11) % 12 + 1, m, direct: false, hs: "", ms: "", mins: tpMins(m) };
+  S.dialog = "time"; render();
+}
+const tpMins = (m) => [...new Set([...Array.from({ length: 12 }, (_, i) => i * 5), m])].sort((a, b) => a - b);
+/** 시는 1~12(오전/오후 선택을 따름), 0이나 13~23을 적으면 24시간제로 읽는다. 분을 비우면 정각. 잘못된 값이면 null */
+function tpParse(pm, hs, ms) {
+  if (!/^\d{1,2}$/.test(hs) || !/^\d{0,2}$/.test(ms)) return null;
+  const h = Number(hs), m = Number(ms || 0);
+  if (h > 23 || m > 59) return null;
+  return `${pad(h >= 1 && h <= 12 ? (h % 12) + (pm ? 12 : 0) : h)}:${pad(m)}`;
+}
+const tpValue = () => { const t = S.tp; return t.direct ? tpParse(t.pm, t.hs, t.ms) : tpParse(t.pm, String(t.h), String(t.m)); };
+const tpCols = () => [["pm", [0, 1], (v) => (v ? "오후" : "오전")], ["h", Array.from({ length: 12 }, (_, i) => i + 1), (v) => `${v}시`], ["m", S.tp.mins, (v) => `${pad(v)}분`]];
+function TimeDialog() {
+  const t = S.tp, v = tpValue();
+  return `<div class="scrim" data-act="close-dialog"><div class="dialog tp" data-stop>
+    <div class="tp-top"><h3 id="tp-now">${v ? ampm(v) : "시간을 적어 주세요"}</h3><button class="pill lite" data-act="tp-direct">${t.direct ? "굴려서 고르기" : "직접 입력"}</button></div>
+    ${t.direct ? `<div class="segctl"><button class="${t.pm ? "" : "on"}" data-act="tp-pm" data-v="0">오전</button><button class="${t.pm ? "on" : ""}" data-act="tp-pm" data-v="1">오후</button></div>
+      <div class="tp-in"><label><input class="input" id="tp-h" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="${t.h}" value="${esc(t.hs)}"><span>시</span></label><b>:</b><label><input class="input" id="tp-m" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="00" value="${esc(t.ms)}"><span>분</span></label></div>
+      <p class="hint">1시 13분처럼 1분 단위로 적을 수 있어요.</p>`
+    : `<div class="tp-wheels">${tpCols().map(([k, list, label]) => `<div class="tp-col" data-col="${k}">${list.map((x) => `<button type="button" class="${x === t[k] ? "on" : ""}" data-act="tp-pick" data-v="${x}">${label(x)}</button>`).join("")}</div>`).join("")}</div>`}
+    <div class="row2 tp-foot"><button class="pill lite arrow" data-act="close-dialog">취소</button><button class="pill filled arrow" id="tp-ok" data-act="tp-ok" ${v ? "" : "disabled"}>선택 완료</button></div>
+  </div></div>`;
+}
+/** 고른 값이 바뀔 때마다: 위쪽 시간과 버튼만 고친다 (다시 그리면 굴리던 것이 끊긴다) */
+function tpSync() {
+  const v = tpValue(), now = document.getElementById("tp-now"), ok = document.getElementById("tp-ok");
+  if (now) now.textContent = v ? ampm(v) : "시간을 적어 주세요";
+  if (ok) ok.disabled = !v;
+}
+/** 화면을 다시 그린 뒤 각 칸을 고른 값 위치로 돌려놓는다. */
+function mountWheels() {
+  if (S.dialog !== "time" || S.tp.direct) return;
+  for (const [k, list] of tpCols()) { const el = document.querySelector(`.tp-col[data-col="${k}"]`); if (el) el.scrollTop = list.indexOf(S.tp[k]) * TP_ROW; }
+}
+$app.addEventListener("scroll", (ev) => {
+  const el = ev.target;
+  if (S.dialog !== "time" || !el.classList?.contains("tp-col")) return;
+  const [k, list] = tpCols().find(([c]) => c === el.dataset.col);
+  const i = Math.max(0, Math.min(list.length - 1, Math.round(el.scrollTop / TP_ROW)));
+  if (S.tp[k] === list[i]) return;
+  S.tp[k] = list[i];
+  [...el.children].forEach((b, n) => b.classList.toggle("on", n === i));
+  tpSync();
+}, true);
+$app.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && (ev.target.id === "tp-h" || ev.target.id === "tp-m")) { ev.preventDefault(); document.getElementById("tp-ok")?.click(); }
+});
+
+// ───── 일정 꾹 누르기 → 삭제 묻기 ─────
+const hold = { timer: 0, x: 0, y: 0, fired: false };
+const holdEnd = () => { clearTimeout(hold.timer); hold.timer = 0; };
+$app.addEventListener("pointerdown", (ev) => {
+  holdEnd(); hold.fired = false;
+  const row = ev.target.closest(".trow");
+  if (!row || ev.button !== 0 || ev.target.closest(".check")) return;
+  hold.x = ev.clientX; hold.y = ev.clientY;
+  hold.timer = setTimeout(() => {
+    hold.timer = 0;
+    const t = S.tasks.find((x) => x.id === row.dataset.id);
+    if (!t) return;
+    hold.fired = true; // 손을 뗄 때 오는 클릭은 무시한다 (창이 바로 닫히거나 일정이 열리지 않게)
+    if (!canEdit(t)) { toast("팀 공지는 올린 사람과 리더만 지울 수 있어요"); return; }
+    navigator.vibrate?.(15);
+    S.delId = t.id; S.dialog = "del-task"; render();
+  }, 500);
+});
+// 손가락이 움직이면(스크롤) 취소
+$app.addEventListener("pointermove", (ev) => { if (hold.timer && Math.hypot(ev.clientX - hold.x, ev.clientY - hold.y) > 10) holdEnd(); });
+for (const k of ["pointerup", "pointercancel"]) window.addEventListener(k, holdEnd);
+window.addEventListener("click", (ev) => { if (hold.fired) { hold.fired = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
+// 안드로이드 크롬은 꾹 누르면 메뉴(글자 선택)를 띄우니 막는다. 마우스 오른쪽 버튼 메뉴는 그대로 둔다
+$app.addEventListener("contextmenu", (ev) => { if ((hold.timer || hold.fired) && ev.target.closest(".trow, .scrim")) ev.preventDefault(); });
 
 $app.addEventListener("click", async (ev) => {
   const el = ev.target.closest("[data-act]");
@@ -1806,6 +1918,7 @@ $app.addEventListener("click", async (ev) => {
         .then(() => toast("메시지를 삭제했어요")).catch((e) => toast(message(e)));
       break;
     }
+    case "acts-sort": S.acts.sort = v; render(); break;
     case "open": S.editingId = id; S.draft = null; render(); break;
     case "complete": setDone(task, true); toast("완료했어요 · 보관함에서 볼 수 있어요"); break;
     case "undone": setDone(task, false); toast("남은 일정으로 되돌렸어요"); break;
@@ -1822,7 +1935,21 @@ $app.addEventListener("click", async (ev) => {
     case "pick-cat": { const all = [...DEFAULT_CATS, ...(S.profile.categories || []), S.draft.cat]; S.draft.cat = all.find((c) => c.key === v) || S.draft.cat; render(); break; }
     case "toggle-shared": S.draft.shared = !S.draft.shared; render(); break;
     case "set-shared": S.draft.shared = !!v; render(); break;
-    case "pick-date": S.draft.date = v; render(); break;
+    case "pick-date": S.draft.date = v; S.draft.noDue = false; render(); break;
+    case "time-open": openTime(S.draft.time); break;
+    case "tp-pick": { const c = el.parentElement; c.scrollTo({ top: [...c.children].indexOf(el) * TP_ROW, behavior: "smooth" }); break; }
+    case "tp-pm": S.tp.pm = Number(v); render(); break;
+    case "tp-direct": {
+      const t = S.tp;
+      if (!t.direct) { t.hs = ""; t.ms = ""; } // 지울 것 없이 바로 적게 빈칸으로 시작한다
+      else { const now = tpValue(); if (now) { const [h, m] = now.split(":").map(Number); Object.assign(t, { pm: h < 12 ? 0 : 1, h: (h + 11) % 12 + 1, m, mins: tpMins(m) }); } }
+      t.direct = !t.direct; render();
+      if (t.direct) document.getElementById("tp-h")?.focus();
+      break;
+    }
+    case "tp-ok": { const now = tpValue(); if (now && S.draft) { S.draft.time = now; S.dialog = null; render(); } break; }
+    case "no-due": S.draft.noDue = !S.draft.noDue; render(); break;
+    case "del-yes": { const t = S.tasks.find((x) => x.id === S.delId); S.dialog = null; if (t) trash(t); render(); break; }
     case "add-cat": S.newCat = { label: "", icon: "star" }; S.dialog = "addCat"; render(); document.getElementById("c-name")?.focus(); break;
     case "cat-icon": S.newCat.icon = v; render(); break;
     case "cat-create": {
@@ -1841,6 +1968,11 @@ $app.addEventListener("input", (ev) => {
   if (ev.target.id === "t-team") { const b = document.querySelector('[data-act="create-team"]'); if (b) b.disabled = S.busy || !ev.target.value.trim(); }
   // 그룹 만들기 칸들도 다시 그려져도(오류 표시 등) 남게
   if (/^(f-email|f-name|t-name|t-team|t-team-title|t-code|t-code-title)$/.test(ev.target.id)) (S.authDraft ||= {})[ev.target.id] = ev.target.value;
+  if (ev.target.id === "tp-h" || ev.target.id === "tp-m") {
+    ev.target.value = ev.target.value.replace(/\D/g, "");
+    S.tp[ev.target.id === "tp-h" ? "hs" : "ms"] = ev.target.value; tpSync();
+    if (ev.target.id === "tp-h" && ev.target.value.length === 2 && !/^delete/.test(ev.inputType || "")) document.getElementById("tp-m")?.focus(); // 두 자리를 적으면 분으로
+  }
   const f = ev.target.dataset.f;
   if (f && S.draft) {
     S.draft[f] = ev.target.value;
@@ -1986,14 +2118,15 @@ document.addEventListener("paste", (ev) => {
 
 async function saveForm() {
   const d = S.draft, t = S.editingId ? S.tasks.find((x) => x.id === S.editingId) : null;
-  const due = new Date(`${d.date}T${d.time || "23:59"}`).getTime();
+  const noDue = d.noDue && !d.shared;
+  const due = noDue ? NO_DUE : new Date(`${d.date}T${d.time || "23:59"}`).getTime();
   if (!d.title.trim() || Number.isNaN(due)) return;
   const id = t ? t.id : crypto.randomUUID();
   const teamId = t ? t.teamId : d.teamId;
   if (!teamId) return;
   const custom = d.cat.key.startsWith("c_");
   const data = {
-    title: d.title.trim(), dueAt: due, category: custom ? "etc" : d.cat.key,
+    title: d.title.trim(), dueAt: noDue ? null : due, category: custom ? "etc" : d.cat.key,
     place: d.place.trim(), todo: d.todo.trim(), submitTo: d.submitTo.trim(), memo: d.memo.trim(),
     createdBy: t ? t.createdBy : S.user.uid, shared: d.shared,
     catKey: custom ? d.cat.key : null, catLabel: custom ? d.cat.label : null, catIcon: custom ? d.cat.icon : null,
@@ -2007,7 +2140,7 @@ async function saveForm() {
     scheduleDue({ id, teamId, title: data.title, dueAt: due, shared: d.shared });
     toast(!shownIds().includes(teamId) ? "등록했어요 · 반영 안 하는 그룹이라 목록에는 안 보여요"
       : !t ? (d.shared ? "팀 공지로 등록했어요" : "내 일정으로 등록했어요") : "저장했어요");
-    if (S.tab === "calendar") { S.calDay = dayOf(due); S.calMonth = monthOf(due); }
+    if (S.tab === "calendar" && !noDue) { S.calDay = dayOf(due); S.calMonth = monthOf(due); }
     S.overlay = null; S.editingId = null; S.draft = null; render();
   } catch (e) { toast(message(e)); }
 }

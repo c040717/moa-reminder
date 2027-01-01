@@ -10,7 +10,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.core.content.ContextCompat
-import android.app.TimePickerDialog
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -28,7 +27,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,6 +82,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -437,6 +439,32 @@ class MainActivity : ComponentActivity() {
         toast("휴지통으로 옮겼어요 · 7일 뒤 완전 삭제")
     }
 
+    /** 목록에서 꾹 누른 일정. 삭제할지 묻는 창을 띄운다. */
+    private var deleting by mutableStateOf<Task?>(null)
+
+    private fun askDelete(t: Task) {
+        if (canEdit(t)) deleting = t else toast("팀 공지는 올린 사람과 리더만 지울 수 있어요")
+    }
+
+    @Composable
+    private fun DeleteDialog(t: Task) {
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("이 일정을 삭제할까요?", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t.title, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        (if (t.shared) "팀원 모두의 목록에서 사라져요. " else "") + "휴지통에서 7일 안에 되돌릴 수 있어요.",
+                        color = Ui.Sub2, lineHeight = 22.sp,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { deleting = null; moveToTrash(t) }) { Text("삭제", color = Ui.Danger) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("취소") } },
+        )
+    }
+
     /** 보관함에서 되돌리기(완료 취소) 또는 복원(휴지통에서 꺼내기). */
     private fun restoreTask(t: Task) {
         val inTrash = t.deletedAt != null
@@ -606,6 +634,7 @@ class MainActivity : ComponentActivity() {
                 if (onMain) BottomBar(tab = tab, onSelect = { tab = it })
             }
         }
+        deleting?.let { DeleteDialog(it) }
         if (overlay == OV_ADD) AddSheet(defaultDay = if (tab == TAB_CALENDAR) selectedDay else null, onClose = { overlay = OV_NONE }) { day ->
             selectedDay = day
             overlay = OV_NONE
@@ -901,7 +930,7 @@ class MainActivity : ComponentActivity() {
                     "구글".takeIf { p.googleLinked }, "카카오".takeIf { p.kakaoLinked }, "네이버".takeIf { p.naverLinked },
                 ).joinToString(" · ").ifEmpty { "없음" }) { sheet = "link" }
                 SettingDivider()
-                SettingRow("AI 비서 연결", "클로드·피클") { sheet = "ai" }
+                SettingRow("AI 비서 연결", "챗GPT·클로드 등") { sheet = "ai" }
                 SettingDivider()
                 SettingRow(
                     "요금제",
@@ -1537,7 +1566,11 @@ class MainActivity : ComponentActivity() {
             loading = false
         }
         val mine = p.interests
+        // 처음엔 새로 올라온 공고부터 (마감순으로만 두면 새 공고가 뒤로 묻혀 업데이트가 안 되는 것처럼 보였다)
+        var newest by rememberSaveable { mutableStateOf(true) }
         val list = items.filter { mine.isEmpty() || it.fields.any { f -> f in mine } }
+            .let { l -> if (newest) l.sortedByDescending { it.addedAt ?: LocalDate.MIN } else l }
+        val updated = items.mapNotNull { it.addedAt }.maxOrNull()
         val today = LocalDate.now()
 
         fun toggle(f: String) {
@@ -1564,6 +1597,14 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(12.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Acts.FIELDS.forEach { f -> PillButton(f, onClick = { toggle(f) }, filled = f in mine) }
+                }
+                if (updated != null) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "${Fmt.shortDay(updated)} 업데이트 · 새 공고 ${list.count { it.addedAt == updated }}개",
+                        fontSize = 14.sp, color = Ui.Sub, modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    Segmented(listOf("새로 올라온 순", "마감 빠른 순"), selected = if (newest) 0 else 1, modifier = Modifier.fillMaxWidth()) { newest = it == 0 }
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -1815,7 +1856,8 @@ class MainActivity : ComponentActivity() {
         // 날짜가 바뀌어 고른 날이 일주일 밖으로 나가면 전체로 돌아간다
         val day = picked?.takeIf { it in today..last }
         // 마감이 지났는데 아직 안 끝낸 일정은 오늘 칸에 모은다
-        val byDay = active.groupBy { Fmt.day(it.dueAt).coerceAtLeast(today) }.filterKeys { it <= last }
+        val byDay = active.filter { it.hasDue }.groupBy { Fmt.day(it.dueAt).coerceAtLeast(today) }.filterKeys { it <= last }
+        val noDue = active.filter { !it.hasDue }
         // 같은 날 일정은 한 박스로 묶는다
         val groups = (if (day != null) listOf(day) else byDay.keys.sorted())
             .mapNotNull { d -> byDay[d]?.let { d to it } }
@@ -1847,6 +1889,28 @@ class MainActivity : ComponentActivity() {
                 }
             }
             items(later, key = { it.first.toEpochDay() }) { (d, list) -> DayGroup(d, list, today, now) }
+            // 마감 없는 개인 일정은 날짜 칸에 못 들어가니 맨 아래에 따로 모은다
+            if (day == null && noDue.isNotEmpty()) {
+                item(key = "nodue-head") {
+                    Row(Modifier.padding(start = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("마감 없는 일정", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Sub2)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${noDue.size}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
+                    }
+                }
+                item(key = "nodue") {
+                    val shape = RoundedCornerShape(Ui.RCard)
+                    Column(
+                        Modifier.fillMaxWidth().clip(shape).background(Ui.DayBox).border(1.dp, Ui.Line, shape)
+                            .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                    ) {
+                        noDue.forEachIndexed { i, t ->
+                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.Line))
+                            key(t.id) { GroupRow(t, today, now) }
+                        }
+                    }
+                }
+            }
             // 맨 아래까지 내렸을 때만 보이는 작은 배너 (그룹 탭과 같음, 요금제면 안 보임)
             item(key = "ad-banner") { BottomBanner() }
         }
@@ -1901,13 +1965,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 하루치 박스 안의 일정 한 줄 (v5): 체크 원 · 제목과 보조 줄 · 오른쪽 시간. */
+    /** 하루치 박스 안의 일정 한 줄 (v5): 체크 원 · 제목과 보조 줄 · 오른쪽 시간. 꾹 누르면 삭제를 묻는다. */
+    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun GroupRow(t: Task, d: LocalDate, now: Long, isToday: Boolean = false) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clickable { editingId = t.id }
+                .combinedClickable(onLongClickLabel = "삭제", onLongClick = { askDelete(t) }) { editingId = t.id }
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1924,6 +1989,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(subtitle(t), fontSize = 14.sp, color = Ui.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            if (!t.hasDue) return@Row
             Spacer(Modifier.width(8.dp))
             // 포인트 색은 절제: 빨강은 이미 지난 일정에만. 오늘 마감은 색 대신 굵은 검정으로 강조
             val overdue = t.dueAt < now
@@ -2505,13 +2571,18 @@ class MainActivity : ComponentActivity() {
         }
         // 새 일정 기본값: 달력에서 왔으면 고른 날, 아니면 내일. 시간은 23:59
         var due by remember {
-            mutableLongStateOf(initial?.dueAt ?: seed?.dueAt ?: Calendar.getInstance().apply {
+            mutableLongStateOf(initial?.dueAt?.takeIf { it != NO_DUE } ?: seed?.dueAt ?: Calendar.getInstance().apply {
                 if (defaultDay != null) set(defaultDay.year, defaultDay.monthValue - 1, defaultDay.dayOfMonth)
                 else add(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
                 set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             }.timeInMillis)
         }
+        // 마감 없음: 나만 보는 일정에서만 고를 수 있다 (팀 공지는 마감이 있어야 알림이 간다)
+        var noDue by remember { mutableStateOf(initial?.hasDue == false) }
+        val dated = !noDue || shared
+        var pickTime by remember { mutableStateOf(false) }
+        val dueTime = java.time.Instant.ofEpochMilli(due).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
         val cal = Calendar.getInstance().apply { timeInMillis = due }
         // v5 입력칸: 옅은 회색 바탕, 테두리는 누를 때만 파랑
         val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -2633,15 +2704,16 @@ class MainActivity : ComponentActivity() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FormLabel("언제까지")
                         Spacer(Modifier.weight(1f))
-                        Text(Fmt.dayLabel(Fmt.day(due)), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ui.AccentDeep)
+                        Text(if (dated) Fmt.dayLabel(Fmt.day(due)) else "마감 없음", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ui.AccentDeep)
                     }
                     Row {
                         val start = LocalDate.now()
                         (0L..6L).forEach { i ->
                             val d = start.plusDays(i)
-                            val on = Fmt.day(due) == d
+                            val on = dated && Fmt.day(due) == d
                             Column(
                                 Modifier.weight(1f).clip(RoundedCornerShape(Ui.RControl)).clickable(enabled = !locked) {
+                                    noDue = false
                                     due = Calendar.getInstance().apply {
                                         timeInMillis = due
                                         set(d.year, d.monthValue - 1, d.dayOfMonth)
@@ -2668,6 +2740,7 @@ class MainActivity : ComponentActivity() {
                             DatePickerDialog(
                                 this@MainActivity,
                                 { _, y, m, d ->
+                                    noDue = false
                                     due = Calendar.getInstance().apply {
                                         timeInMillis = due
                                         set(y, m, d)
@@ -2676,19 +2749,20 @@ class MainActivity : ComponentActivity() {
                                 cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH),
                             ).show()
                         })
-                        PillButton(Fmt.time(due), modifier = Modifier.weight(1f), enabled = !locked, onClick = {
-                            TimePickerDialog(
-                                this@MainActivity,
-                                { _, h, min ->
-                                    due = Calendar.getInstance().apply {
-                                        timeInMillis = due
-                                        set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min)
-                                    }.timeInMillis
-                                },
-                                cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true,
-                            ).show()
+                        PillButton(if (dated) ampm(dueTime) else "시간", modifier = Modifier.weight(1f), enabled = !locked, onClick = {
+                            pickTime = true
                         })
+                        if (!shared && !lms) PillButton("마감 없음", modifier = Modifier.weight(1f), filled = noDue, enabled = !locked, onClick = { noDue = !noDue })
                     }
+                    if (pickTime) TimeDialog(dueTime, onDismiss = { pickTime = false }) { t ->
+                        pickTime = false
+                        noDue = false
+                        due = Calendar.getInstance().apply {
+                            timeInMillis = due
+                            set(Calendar.HOUR_OF_DAY, t.hour); set(Calendar.MINUTE, t.minute)
+                        }.timeInMillis
+                    }
+                    if (!dated) Text("홈 맨 아래 '마감 없는 일정'에 모여요. 마감 알림은 가지 않아요.", fontSize = 14.sp, color = Ui.Sub)
                     Field("장소", place, "예: 과학도서관 스터디룸") { place = it }
                     Field("해야 할 일", todo, "준비물, 할 일 순서 등", lines = 2) { todo = it }
                     Field("제출 장소", submitTo, "예: LMS 과제함, 이메일, 교수님 연구실") { submitTo = it }
@@ -2703,7 +2777,7 @@ class MainActivity : ComponentActivity() {
                     val base = initial?.copy(course = if (initial.fromLms) initial.course else "")
                         ?: Task(id = UUID.randomUUID().toString(), title = "", dueAt = due, createdBy = profile?.uid.orEmpty(), teamId = groupId)
                     val saved = base.copy(
-                        title = title.trim(), dueAt = due,
+                        title = title.trim(), dueAt = if (dated) due else NO_DUE,
                         category = Category.of(cat.key) ?: Category.ETC,
                         customCat = cat.takeIf { it.isCustom },
                         place = place.trim(), todo = todo.trim(),
@@ -2723,7 +2797,7 @@ class MainActivity : ComponentActivity() {
                             else -> "저장했어요"
                         }
                     )
-                    onDone(Fmt.day(due))
+                    onDone(if (dated) Fmt.day(due) else defaultDay ?: LocalDate.now())
                 },
                 modifier = Modifier.fillMaxWidth(), filled = true, enabled = canSave, arrow = true,
             )

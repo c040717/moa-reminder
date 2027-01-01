@@ -122,6 +122,7 @@ object Notifier {
         val now = System.currentTimeMillis()
         val keep = mutableSetOf<String>()
         for (t in active) {
+            if (!t.hasDue) continue // 마감이 없으면 알릴 시각도 없다
             // 대외활동은 지원서 준비할 시간이 필요해서 3일 전에도 알린다
             val times = buildList {
                 if (t.category == Category.ACTIVITY && Plan.isPro(ctx)) add("3day" to 72 * HOUR_MS) // Pro 기능
@@ -163,6 +164,7 @@ object Notifier {
      */
     fun fireDue(ctx: Context, id: String, kind: String) {
         val t = TaskStore.pending(ctx).firstOrNull { it.id == id } ?: return
+        if (!t.hasDue) return
         val left = t.dueAt - System.currentTimeMillis()
         if (left <= 0) return
         val verb = if (t.category == Category.MEETING) "시작" else "마감"

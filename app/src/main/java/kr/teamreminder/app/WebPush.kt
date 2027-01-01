@@ -63,6 +63,8 @@ object WebPush {
     /** 마감 하루 전·1시간 전 알림 예약(저장·복원 때). */
     fun schedule(t: Task) {
         if (t.fromLms || t.teamId.isBlank()) return
+        // 마감을 없앴으면 전에 예약한 알림을 지운다
+        if (!t.hasDue) return cancel(t)
         call(
             JSONObject().put("action", "schedule").put("teamId", t.teamId).put("taskId", t.id)
                 .put("title", t.title).put("dueAt", t.dueAt).put("shared", t.shared)

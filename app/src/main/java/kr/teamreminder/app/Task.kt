@@ -45,6 +45,9 @@ data class Cat(val key: String, val label: String, val icon: String) {
     }
 }
 
+/** 마감이 없는 개인 일정의 dueAt 자리값(2200년). 마감순으로 세우면 맨 뒤로 간다. 서버에는 dueAt: null로 저장한다. */
+const val NO_DUE = 7_258_118_400_000L
+
 data class Task(
     val id: String,
     val title: String,
@@ -81,6 +84,9 @@ data class Task(
 ) {
     /** 이 일정의 카테고리 (직접 만든 것이 있으면 그것, 아니면 기본). */
     val cat: Cat get() = customCat ?: Cat.of(category)
+
+    /** 마감이 있는 일정인지. */
+    val hasDue: Boolean get() = dueAt != NO_DUE
 
     /** 남은 일정(목록·위젯에 보이는 것). */
     val isActive: Boolean get() = !done && deletedAt == null && !purged
@@ -276,7 +282,7 @@ object Fmt {
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.KOREAN)
 
     fun date(millis: Long): String =
-        Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(dateFmt)
+        if (millis == NO_DUE) "마감 없음" else Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(dateFmt)
 
     fun day(millis: Long): LocalDate =
         Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -296,6 +302,7 @@ object Fmt {
         Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(timeFmt)
 
     fun remaining(dueAt: Long, now: Long): String {
+        if (dueAt == NO_DUE) return "마감 없음"
         val diff = dueAt - now
         val min = diff / 60_000
         return when {
