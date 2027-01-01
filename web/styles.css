@@ -430,6 +430,13 @@ body.landing .bg { background: linear-gradient(#EAF1FF, #fff 58%); }
 .segctl button { height: 44px; border-radius: 9px; font-size: 15px; font-weight: 500; color: var(--sub); }
 .segctl button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .segctl button:disabled { opacity: .5; }
+.segctl.four { grid-template-columns: repeat(4, 1fr); }
+.act-more { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; margin-bottom: 8px; padding: 0 14px; border-radius: 12px; background: var(--soft); color: var(--ink); font-size: 15px; font-weight: 500; }
+.act-more span:last-child { color: var(--sub); font-size: 14px; }
+.act-more b { color: var(--accent-deep, var(--accent)); }
+.act-filter { padding: 4px 2px 12px; }
+.act-filter h4 { margin: 12px 0 8px; font-size: 14px; font-weight: 700; color: var(--sub2); }
+.act-filter .hint { margin: 12px 0 4px; }
 
 /* 칩 */
 .chip { height: 40px; font-size: 14px; font-weight: 500; color: var(--sub2); background: #fff; border: 1px solid var(--line); }

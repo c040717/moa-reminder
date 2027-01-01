@@ -1095,13 +1095,55 @@ function actDday(a) {
 }
 /** 이미 내 일정에 넣은 공고인지 (메모에 공고 링크를 남겨 둔다) */
 const actAdded = (a) => S.tasks.some((t) => t.deletedAt == null && (t.memo || "").includes(a.link));
+// ── 분류·정렬 (기관 유형은 서버가 AI로 기관마다 한 번 분류해 둔 것) ──
+const ACT_KINDS = ["대기업", "중견기업", "중소기업·스타트업", "공공기관", "비영리·협회·대학", "외국계기업", "유형 모름"];
+const ACT_INTERN = ["체험형", "채용연계형"];
+const ACT_SORTS = [["new", "최신순"], ["due", "마감순"], ["views", "조회순"], ["scraps", "스크랩순"]];
+/** 이 기기에 저장해 두는 조건. 모르는 값은 버린다. */
+function readActFilter() {
+  let f = {};
+  try { f = JSON.parse(localStorage.getItem("moa.acts.filter") || "{}") || {}; } catch { /* 저장 막힘 */ }
+  const pick = (v, all) => (Array.isArray(v) ? v.filter((x) => all.includes(x)) : []);
+  return { kinds: pick(f.kinds, ACT_KINDS), intern: pick(f.intern, ACT_INTERN), noLocal: f.noLocal === true,
+    sort: ACT_SORTS.some(([k]) => k === f.sort) ? f.sort : "new" };
+}
+S.acts.f = readActFilter();
+function setActFilter(next) {
+  S.acts.f = { ...S.acts.f, ...next };
+  try { localStorage.setItem("moa.acts.filter", JSON.stringify(S.acts.f)); } catch { /* 저장 막힘 */ }
+  render();
+}
+const toggled = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+const actKind = (a) => (ACT_KINDS.includes(a.kind) ? a.kind : "유형 모름");
+function actMatches(a, f) {
+  return (!f.kinds.length || f.kinds.includes(actKind(a)))
+    && !(f.noLocal && a.local)
+    && (!f.intern.length || f.intern.some((k) => String(a.intern || "").includes(k)));
+}
+function sortActs(list, sort) {
+  const newest = (a, b) => String(b.addedAt || "").localeCompare(String(a.addedAt || ""));
+  if (sort === "views") return list.sort((a, b) => (b.views || 0) - (a.views || 0));
+  if (sort === "scraps") return list.sort((a, b) => (b.scraps || 0) - (a.scraps || 0));
+  return sort === "due" ? list : list.sort(newest); // 서버가 마감순으로 준다
+}
+function ActFilter(f, n) {
+  const chips = (act, all, on) => `<div class="chips">${all.map((v) => `<button class="chip ${on.includes(v) ? "on" : "lite"}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${on.includes(v)}">${esc(v)}</button>`).join("")}</div>`;
+  return `<button class="act-more" data-act="acts-filter" aria-expanded="${!!S.acts.open}"><span>상세 조건${n ? ` <b>${n}</b>` : ""}</span><span>${S.acts.open ? "접기" : "펼치기"}</span></button>
+    ${S.acts.open ? `<div class="act-filter">
+      <h4>기관 유형</h4>${chips("acts-kind", ACT_KINDS, f.kinds)}
+      <h4>인턴 종류</h4>${chips("acts-intern", ACT_INTERN, f.intern)}
+      <h4>지역</h4><div class="chips"><button class="chip ${f.noLocal ? "on" : "lite"}" data-act="acts-local" aria-pressed="${f.noLocal}">지방 기관 제외</button></div>
+      <p class="hint">기관 유형은 AI가 이름을 보고 나눈 거라 틀릴 수 있어요.</p>
+      ${n ? `<button class="link" data-act="acts-clear">조건 지우기</button>` : ""}
+    </div>` : ""}`;
+}
 function Activities() {
   if (S.acts.at === 0 && !S.acts.loading && !S.acts.error) setTimeout(() => loadActs(), 0);
   const mine = S.profile?.interests || [];
-  const list = S.acts.items.filter((a) => !mine.length || (a.fields || []).some((f) => mine.includes(f)));
+  const f = S.acts.f, nCond = f.kinds.length + f.intern.length + (f.noLocal ? 1 : 0);
+  const list = S.acts.items.filter((a) => (!mine.length || (a.fields || []).some((x) => mine.includes(x))) && actMatches(a, f));
   // 처음엔 새로 올라온 공고부터 (마감순으로만 두면 새 공고가 뒤로 묻혀 업데이트가 안 되는 것처럼 보였다)
-  const byDue = S.acts.sort === "due";
-  if (!byDue) list.sort((a, b) => String(b.addedAt || "").localeCompare(String(a.addedAt || "")));
+  sortActs(list, f.sort);
   const updated = S.acts.items.reduce((m, a) => ((a.addedAt || "") > m ? a.addedAt : m), "");
   const newCut = today() - 3 * DAY;
   const cards = list.map((a, i) => {
@@ -1114,7 +1156,8 @@ function Activities() {
       <div class="act-top"><span class="act-dday ${dd.cls}">${dd.text}</span>${isNew ? `<span class="act-new">새 공고</span>` : ""}
         <span class="act-fields">${(a.fields || []).map(esc).join(" · ")}</span></div>
       <h3>${esc(a.title)}</h3>
-      <p class="act-org">${esc(a.org || "")}${a.period ? ` · ${esc(a.period)}` : ""}</p>
+      <p class="act-org">${[a.org, a.kind, a.period].filter(Boolean).map(esc).join(" · ")}</p>
+      ${a.views || a.scraps ? `<p class="act-meta">조회 ${(a.views || 0).toLocaleString("ko-KR")} · 스크랩 ${(a.scraps || 0).toLocaleString("ko-KR")}</p>` : ""}
       ${a.target || a.apply ? `<p class="act-meta">${[a.target && `대상 ${esc(a.target)}`, a.apply && `지원 ${esc(a.apply)}`].filter(Boolean).join(" · ")}</p>` : ""}
       <div class="act-btns"><a class="pill lite" href="${esc(safeHttp(a.link))}" target="_blank" rel="noopener noreferrer">공고 보기</a>
         ${added ? `<span class="act-added">${icon("check", "currentColor")}일정에 있음</span>`
@@ -1124,12 +1167,13 @@ function Activities() {
   const body = !actsUrl() ? `<p class="empty">대외활동 공고를 준비하고 있어요.</p>`
     : S.acts.loading && !S.acts.items.length ? `<p class="empty">공고를 불러오는 중…</p>`
     : S.acts.error ? `<p class="empty">${esc(S.acts.error)}</p>`
-    : !list.length ? `<p class="empty">${mine.length ? "고른 분야에 지금 열린 공고가 없어요.<br>다른 분야도 골라 보세요." : "아직 공고가 없어요."}</p>` : cards;
+    : !list.length ? `<p class="empty">${nCond ? "고른 조건에 맞는 공고가 없어요.<br>상세 조건을 줄여 보세요." : mine.length ? "고른 분야에 지금 열린 공고가 없어요.<br>다른 분야도 골라 보세요." : "아직 공고가 없어요."}</p>` : cards;
   return `<section class="content acts">
-    <div class="act-intro"><h2>관심 분야</h2><p>${mine.length ? `${mine.length}개 분야 공고 ${list.length}개` : "고르면 그 분야 공고만 보이고, 새 공고를 알려 드려요"}</p></div>
+    <div class="act-intro"><h2>관심 분야</h2><p>${mine.length || nCond ? `${mine.length ? `${mine.length}개 분야 ` : "조건에 맞는 "}공고 ${list.length}개` : "고르면 그 분야 공고만 보이고, 새 공고를 알려 드려요"}</p></div>
     <div class="chips act-chips">${ACT_FIELDS.map((f) => `<button class="chip ${mine.includes(f) ? "on" : "lite"}" data-act="interest" data-v="${esc(f)}" aria-pressed="${mine.includes(f)}">${esc(f)}</button>`).join("")}</div>
     ${updated ? `<p class="hint" style="margin:0 2px 8px">${Number(updated.slice(5, 7))}월 ${Number(updated.slice(8, 10))}일 업데이트 · 새 공고 ${list.filter((a) => a.addedAt === updated).length}개</p>
-    <div class="segctl" style="margin-bottom:12px"><button class="${byDue ? "" : "on"}" data-act="acts-sort" data-v="new">새로 올라온 순</button><button class="${byDue ? "on" : ""}" data-act="acts-sort" data-v="due">마감 빠른 순</button></div>` : ""}
+    ${ActFilter(f, nCond)}
+    <div class="segctl four" style="margin-bottom:12px">${ACT_SORTS.map(([k, name]) => `<button class="${f.sort === k ? "on" : ""}" data-act="acts-sort" data-v="${k}" aria-pressed="${f.sort === k}">${name}</button>`).join("")}</div>` : ""}
     ${body}
   </section>`;
 }
@@ -1931,7 +1975,12 @@ $app.addEventListener("click", async (ev) => {
         .then(() => toast("메시지를 삭제했어요")).catch((e) => toast(message(e)));
       break;
     }
-    case "acts-sort": S.acts.sort = v; render(); break;
+    case "acts-sort": setActFilter({ sort: v }); break;
+    case "acts-filter": S.acts.open = !S.acts.open; render(); break;
+    case "acts-kind": setActFilter({ kinds: toggled(S.acts.f.kinds, v) }); break;
+    case "acts-intern": setActFilter({ intern: toggled(S.acts.f.intern, v) }); break;
+    case "acts-local": setActFilter({ noLocal: !S.acts.f.noLocal }); break;
+    case "acts-clear": setActFilter({ kinds: [], intern: [], noLocal: false }); break;
     case "open": S.editingId = id; S.draft = null; render(); break;
     case "complete": setDone(task, true); toast("완료했어요 · 보관함에서 볼 수 있어요"); break;
     case "undone": setDone(task, false); toast("남은 일정으로 되돌렸어요"); break;

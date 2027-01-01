@@ -43,7 +43,7 @@ function doGet(e) {
 function setupSheet() {
   const ss = book_();
   const sheet = ss.getSheetByName(POOL.SHEET_NAME) || ss.insertSheet(POOL.SHEET_NAME);
-  const head = ['공고명', '기관', '분야', '마감일', '링크', '지원 방법', '활동 기간', '대상', '게시', '추가일'];
+  const head = ['공고명', '기관', '분야', '마감일', '링크', '지원 방법', '활동 기간', '대상', '게시', '추가일', '확인 메모', '조회수', '스크랩수', '지역', '기관 유형', '인턴 종류'];
   sheet.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
   sheet.setFrozenRows(1);
   // 마감일·추가일은 글자 그대로 두어 날짜 자동 변환을 막는다 (YYYY-MM-DD)
@@ -82,8 +82,11 @@ function publishRows(rows) {
 // 상시 모집이면 페이지에 '상시'가 있는지 본다. 확인 못 한 줄은 'N' 그대로 두고 K열 '확인 메모'에 이유를 남긴다.
 // (자바스크립트로만 내용을 그리는 채용 페이지, 신청 폼 링크, 마감일이 이미지에만 있는 공고는 사람이 확인)
 
-/** 지금 바로 한 번 대조. 편집기에서 실행하거나 매일 트리거가 부른다. */
-function autoVerify() {
+/** 지금 바로 한 번 대조. 편집기에서 실행하거나 매일 8시 트리거가 부른다. */
+function autoVerify() { return morningCheck_(); }
+
+/** 게시 'N'인 줄을 원문과 대조한다. */
+function verifyRows_() {
   const sheet = book_().getSheetByName(POOL.SHEET_NAME);
   const last = sheet.getLastRow();
   if (last < 2) return;
@@ -109,6 +112,10 @@ function autoVerify() {
     const html = fetchText_(link);
     if (!html) { blocked++; note('자동 확인 실패: 페이지를 열 수 없음(다음에 다시 시도)'); fail++; return; }
     blocked = 0;
+    const info = linkareerInfo_(html, link); // 어차피 연 페이지라 지역·기관 유형도 같이 적어 둔다
+    if (info) { // 상세 페이지에는 조회수가 없다. 지역부터 적고, 목록에서 읽은 조회수는 건드리지 않는다
+      sheet.getRange(row, 14, 1, 3).setValues([[info.regions, info.orgType, info.intern]]);
+    }
     const found = always ? SSGSAG.ROLLING.test(html)
       : datePatterns_(d).some((p) => html.indexOf(p) >= 0) || linkareerClose_(html, link) === d;
     if (found) {
@@ -133,6 +140,63 @@ function linkareerClose_(html, link) {
   const a = activitiesIn_(m[1])[id];
   return a && a.close ? Utilities.formatDate(new Date(a.close), POOL.TIMEZONE, 'yyyy-MM-dd') : '';
 }
+
+/** 링커리어 공고 페이지의 지역·기관 유형·인턴 종류. 링커리어가 아니면 null. */
+function linkareerInfo_(html, link) {
+  const id = (String(link).match(/linkareer\.com\/activity\/(\d+)/) || [])[1];
+  const m = id && html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  return (m && activitiesIn_(m[1])[id]) || null;
+}
+
+/** 매일 아침 8시: 못 끝낸 대조를 마저 하고, 남는 시간에 조회수·스크랩수를 새로 읽는다. (트리거는 그대로 autoVerify) */
+function morningCheck_() {
+  const started = Date.now();
+  const result = verifyRows_();
+  try { refreshStats_(started + 5 * 60 * 1000); } catch (e) { Logger.log('조회수 갱신 실패: ' + e); } // 실패해도 공고는 그대로
+  return result;
+}
+
+/**
+ * 링커리어 목록을 끝까지 천천히 넘기며 이미 있는 공고의 조회수·스크랩수를 새로 적는다 (약 110쪽).
+ * until(밀리초)까지만 하고, 멈춘 자리를 기억해 다음 날 이어서 한다.
+ */
+function refreshStats_(until) {
+  const props = PropertiesService.getScriptProperties();
+  let [li, page] = String(props.getProperty('statsAt') || '0,1').split(',').map(Number);
+  const got = {};
+  let pages = 0, fails = 0;
+  while (Date.now() < until && pages < 150 && fails < 3) {
+    const list = LINKAREER.LISTS[li];
+    if (!list) { li = 0; page = 1; break; } // 끝까지 봤다
+    const items = linkareerList_(`https://linkareer.com/list/${list[0]}` + (page > 1 ? `?page=${page}` : ''));
+    pages++;
+    if (items === null) { fails++; Utilities.sleep(5000); continue; } // 막혔으면 쉬었다 같은 쪽을 다시
+    fails = 0;
+    items.forEach((a) => { got[a.id] = a; });
+    // 마지막 쪽을 넘으면 목록이 비거나 추천 공고 몇 개만 나온다
+    if (items.length < 10 || page >= 80) { li++; page = 1; } else page++;
+    Utilities.sleep(1000);
+  }
+  props.setProperty('statsAt', `${li},${page}`);
+  const sheet = book_().getSheetByName(POOL.SHEET_NAME);
+  const last = sheet.getLastRow();
+  if (last < 2) return;
+  const links = sheet.getRange(2, 5, last - 1, 1).getValues();
+  const range = sheet.getRange(2, 12, last - 1, 3);
+  const vals = range.getValues();
+  let n = 0;
+  links.forEach((r, i) => {
+    const a = got[(String(r[0]).match(/linkareer\.com\/activity\/(\d+)/) || [])[1]];
+    if (!a) return;
+    vals[i] = [a.views, a.scraps, a.regions || vals[i][2]];
+    n++;
+  });
+  if (n) { range.setValues(vals); CacheService.getScriptCache().remove('pool'); }
+  Logger.log(`조회수 갱신: ${pages}쪽 읽고 ${n}건, 다음 시작 ${li},${page}`);
+}
+
+/** 한 번: 조회수를 지금 바로 채운다. 편집기에서 실행 (약 5분). */
+function fillStats() { refreshStats_(Date.now() + 5 * 60 * 1000); }
 
 /** 매일 아침 8시에 autoVerify가 돌게 한다 (여러 번 눌러도 하나만 남음). */
 function installAutoVerifyTrigger() {
@@ -196,7 +260,7 @@ function dailyActivities() {
   const health = { at: new Date().toISOString(), linkareer: run(collectLinkareer), ssgsag: run(collectSsgsag) };
   health.problems = healthProblems_(health);
   saveHealth_(health); // 대조 중에 시간 제한으로 끊겨도 수집 기록은 남게 먼저 한 번
-  health.verify = run(autoVerify);
+  health.verify = run(verifyRows_);
   if (health.verify && health.verify.error) health.problems.push('대조 실패 ' + health.verify.error);
   if (health.verify && health.verify.blocked) health.problems.push('공고 페이지가 연달아 막혀 게시를 멈춤');
   saveHealth_(health);
@@ -254,13 +318,13 @@ function collectLinkareer() {
         if (rows.length >= LINKAREER.MAX_NEW) { capped++; return; }
         const fields = fieldsFor_(kind, a.title);
         rows.push([a.title.slice(0, 120), String(a.org || '').slice(0, 60), fields.join(', '), deadline, link,
-          '', '', '', 'N', today, `${today} 자동 수집(링커리어 ${kind})`]);
+          '', '', '', 'N', today, `${today} 자동 수집(링커리어 ${kind})`, a.views, a.scraps, a.regions, a.orgType, a.intern]);
         known.add(normLink_(link)); knownTitles.add(normTitle_(a.title));
       });
       Utilities.sleep(1500); // 사이트에 부담 주지 않게 천천히
     }
   }
-  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 11).setValues(rows);
+  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 16).setValues(rows);
   const result = { seen, added: rows.length, edu, dropped, capped, failed: failedPages };
   Logger.log('링커리어 수집: ' + JSON.stringify(result));
   return result;
@@ -279,16 +343,26 @@ function linkareerList_(url) {
 function activitiesIn_(json) {
   let data;
   try { data = JSON.parse(json); } catch (e) { return {}; }
-  const out = {};
+  const out = {}, internNames = {};
+  const names = (list) => (Array.isArray(list) ? list : []).map((x) => (x && (x.name || x.__ref)) || '').filter(String);
   const walk = (o) => {
     if (Array.isArray(o)) { o.forEach(walk); return; }
     if (!o || typeof o !== 'object') return;
     if (o.__typename === 'Activity' && o.title && o.id) {
-      out[o.id] = { id: String(o.id), title: String(o.title).trim(), org: o.organizationName || '', close: o.recruitCloseAt || null, type: o.activityTypeID };
+      // 같은 공고가 추천 목록에도 짧게 또 나온다. 이미 읽은 값을 빈 값으로 덮지 않는다
+      const p = out[o.id] || {};
+      out[o.id] = {
+        id: String(o.id), title: String(o.title).trim(), org: o.organizationName || p.org || '', close: o.recruitCloseAt || p.close || null,
+        type: o.activityTypeID || p.type, views: Number(o.viewCount) || p.views || 0, scraps: Number(o.scrapCount) || p.scraps || 0,
+        regions: names(o.regions).join(', ') || p.regions || '', orgType: o.organizationType || p.orgType || '',
+        internRefs: names(o.distinctInternTypes).length ? names(o.distinctInternTypes) : p.internRefs || [],
+      };
     }
+    if (o.__typename === 'ActivityInternType' && o.id && o.name) internNames['ActivityInternType:' + o.id] = String(o.name);
     Object.keys(o).forEach((k) => walk(o[k]));
   };
   walk(data);
+  Object.keys(out).forEach((k) => { out[k].intern = out[k].internRefs.map((r) => internNames[r] || (/:/.test(r) ? '' : r)).filter(String).join(', '); });
   return out;
 }
 
@@ -340,14 +414,15 @@ function collectSsgsag(pages) {
         if (rows.length >= maxNew) { capped++; return; }
         const fields = fieldsFor_(kind, `${org} ${title}`); // 기관 이름도 분야 힌트로 (예: 회계법인 → 금융·경제)
         rows.push([title.slice(0, 120), org.slice(0, 60), fields.join(', '), end, link,
-          '', '', '', 'N', today, `${today} 자동 수집(슥삭 ${kind})`]);
+          '', '', '', 'N', today, `${today} 자동 수집(슥삭 ${kind})`,
+          Number(a.detailShowNum) || 0, Number(a.saveNum) || 0, String(a.regionName || '').trim().slice(0, 40), '', '']);
         known.add(normLink_(link)); knownTitles.add(normTitle_(title));
       });
       if (page * 10 >= data.total) break;
       Utilities.sleep(1000); // 사이트에 부담 주지 않게 천천히
     }
   }
-  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 11).setValues(rows);
+  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 16).setValues(rows);
   const result = { seen, added: rows.length, edu, dropped, capped, failed: failedPages };
   Logger.log('슥삭 수집: ' + JSON.stringify(result));
   return result;
@@ -356,7 +431,7 @@ function collectSsgsag(pages) {
 /** 처음 한 번: 슥삭에 지금 올라와 있는 공고를 깊이 읽어 채운 뒤 바로 대조. 편집기에서 실행. */
 function backfillSsgsag() {
   collectSsgsag(30);
-  autoVerify();
+  verifyRows_();
 }
 
 /** 한 번: 그동안 버려진 대외활동을 깊이(목록마다 8페이지) 읽어 채운다. 편집기에서 실행. 남은 대조는 8시 트리거가 이어서 한다. */
@@ -456,7 +531,7 @@ function readPool_() {
   if (!sheet) throw new Error(`'${POOL.SHEET_NAME}' 탭을 찾을 수 없어요.`);
   const last = sheet.getLastRow();
   if (last < 2) return [];
-  const rows = sheet.getRange(2, 1, last - 1, 10).getValues();
+  const rows = sheet.getRange(2, 1, last - 1, 16).getValues();
   const today = Utilities.formatDate(new Date(), POOL.TIMEZONE, 'yyyy-MM-dd');
   const out = [];
   rows.forEach((r, i) => {
@@ -482,11 +557,22 @@ function readPool_() {
       period: String(r[6] || '').trim().slice(0, 80),
       target: String(r[7] || '').trim().slice(0, 80),
       addedAt: normDate_(r[9]) || '', // 비어 있으면 '' (오늘로 채우면 매일 "새 공고" 알림이 가므로)
+      views: Number(r[11]) || 0,
+      scraps: Number(r[12]) || 0,
+      region: String(r[13] || '').trim().slice(0, 60),
+      orgType: String(r[14] || '').trim().slice(0, 30), // 링커리어에 적힌 유형. acts 함수가 AI 분류와 합친다
+      intern: internKind_(title, r[15]),
     });
   });
   // 마감이 가까운 순, 상시는 맨 뒤
   out.sort((a, b) => (a.always - b.always) || a.deadline.localeCompare(b.deadline));
   return out;
+}
+
+/** 인턴 종류: 링커리어에 적힌 값 + 제목. '체험형', '채용연계형', 둘 다, 또는 ''. */
+function internKind_(title, raw) {
+  const s = `${raw || ''} ${title}`;
+  return [/체험/.test(s) && /인턴/.test(s) ? '체험형' : '', /채용\s*연계|채용형|채용\s*전제|전환형|(정규직|채용)\s*전환/.test(s) ? '채용연계형' : ''].filter(String).join(', ');
 }
 
 function book_() {

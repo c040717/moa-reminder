@@ -1571,9 +1571,12 @@ class MainActivity : ComponentActivity() {
         }
         val mine = p.interests
         // 처음엔 새로 올라온 공고부터 (마감순으로만 두면 새 공고가 뒤로 묻혀 업데이트가 안 되는 것처럼 보였다)
-        var newest by rememberSaveable { mutableStateOf(true) }
-        val list = items.filter { mine.isEmpty() || it.fields.any { f -> f in mine } }
-            .let { l -> if (newest) l.sortedByDescending { it.addedAt ?: LocalDate.MIN } else l }
+        var filter by remember { mutableStateOf(ActFilter.load(this@MainActivity)) }
+        var filterOpen by rememberSaveable { mutableStateOf(false) }
+        fun setFilter(f: ActFilter) { filter = f; f.save(this@MainActivity) }
+        val list = remember(items, mine, filter) {
+            filter.sorted(items.filter { (mine.isEmpty() || it.fields.any { f -> f in mine }) && filter.matches(it) })
+        }
         val updated = items.mapNotNull { it.addedAt }.maxOrNull()
         val today = LocalDate.now()
 
@@ -1594,7 +1597,11 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text("관심 분야", fontSize = 20.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
                     Text(
-                        if (mine.isEmpty()) "고르면 그 분야만 · 새 공고 알림" else "${mine.size}개 분야 공고 ${list.size}개",
+                        when {
+                            mine.isNotEmpty() -> "${mine.size}개 분야 공고 ${list.size}개"
+                            filter.count > 0 -> "조건에 맞는 공고 ${list.size}개"
+                            else -> "고르면 그 분야만 · 새 공고 알림"
+                        },
                         fontSize = 14.sp, color = Ui.Sub,
                     )
                 }
@@ -1608,7 +1615,9 @@ class MainActivity : ComponentActivity() {
                         "${Fmt.shortDay(updated)} 업데이트 · 새 공고 ${list.count { it.addedAt == updated }}개",
                         fontSize = 14.sp, color = Ui.Sub, modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    Segmented(listOf("새로 올라온 순", "마감 빠른 순"), selected = if (newest) 0 else 1, modifier = Modifier.fillMaxWidth()) { newest = it == 0 }
+                    ActFilterBox(filter, filterOpen, onOpen = { filterOpen = !filterOpen }, onChange = ::setFilter)
+                    Spacer(Modifier.height(8.dp))
+                    Segmented(Acts.SORTS, selected = filter.sort, modifier = Modifier.fillMaxWidth()) { setFilter(filter.copy(sort = it)) }
                 }
                 Spacer(Modifier.height(4.dp))
             }
@@ -1616,7 +1625,7 @@ class MainActivity : ComponentActivity() {
                 loading && items.isEmpty() -> item { EmptyNote("공고를 불러오는 중…") }
                 error != null -> item { EmptyNote(error!!) }
                 list.isEmpty() -> item {
-                    EmptyNote(if (mine.isEmpty()) "아직 공고가 없어요." else "고른 분야에 지금 열린 공고가 없어요.\n다른 분야도 골라 보세요.")
+                    EmptyNote(if (filter.count > 0) "고른 조건에 맞는 공고가 없어요.\n상세 조건을 줄여 보세요." else if (mine.isEmpty()) "아직 공고가 없어요." else "고른 분야에 지금 열린 공고가 없어요.\n다른 분야도 골라 보세요.")
                 }
                 else -> list.forEachIndexed { i, a ->
                   item(key = a.id) {
@@ -1657,6 +1666,37 @@ class MainActivity : ComponentActivity() {
             )
         }
         promoFor?.let { a -> PromoDialog(seconds = 15, added = true) { promoFor = null; addNow(a) } }
+    }
+
+    /** 대외활동 상세 조건: 기관 유형·인턴 종류·지방 기관 제외. 접어 두고 필요할 때만 편다. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun ActFilterBox(f: ActFilter, open: Boolean, onOpen: () -> Unit, onChange: (ActFilter) -> Unit) {
+        @Composable
+        fun chips(title: String, all: List<String>, on: Set<String>, pick: (Set<String>) -> Unit) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ui.Sub2, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                all.forEach { v -> PillButton(v, onClick = { pick(if (v in on) on - v else on + v) }, filled = v in on) }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(Ui.RControl)).background(Ui.Surface2).clickable(onClick = onOpen)
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (f.count > 0) "상세 조건 ${f.count}개" else "상세 조건", fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                color = if (f.count > 0) Ui.AccentDeep else Ui.Ink, modifier = Modifier.weight(1f))
+            Text(if (open) "접기" else "펼치기", fontSize = 14.sp, color = Ui.Sub)
+        }
+        if (open) {
+            chips("기관 유형", Acts.KINDS, f.kinds) { onChange(f.copy(kinds = it)) }
+            chips("인턴 종류", Acts.INTERN, f.intern) { onChange(f.copy(intern = it)) }
+            val local = "지방 기관 제외"
+            chips("지역", listOf(local), if (f.noLocal) setOf(local) else emptySet()) { onChange(f.copy(noLocal = it.isNotEmpty())) }
+            Text("기관 유형은 AI가 이름을 보고 나눈 거라 틀릴 수 있어요.", fontSize = 13.sp, color = Ui.Sub, modifier = Modifier.padding(top = 12.dp))
+            if (f.count > 0) TextButton(onClick = { onChange(ActFilter(sort = f.sort)) }) { Text("조건 지우기") }
+            Spacer(Modifier.height(4.dp))
+        }
     }
 
     // ───────────── 요금제 안내 (광고가 막힌 폰에서 광고 자리 대신) ─────────────
@@ -1835,7 +1875,8 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(a.title, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = Ui.Ink,
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-                Text(listOf(a.org, a.period).filter { it.isNotBlank() && it != "-" }.joinToString(" · "), fontSize = 14.sp, color = Ui.Sub2)
+                Text(listOf(a.org, a.kind.takeIf { it != Acts.UNKNOWN }.orEmpty(), a.period).filter { it.isNotBlank() && it != "-" }.joinToString(" · "), fontSize = 14.sp, color = Ui.Sub2)
+                if (a.views > 0 || a.scraps > 0) Text("조회 %,d · 스크랩 %,d".format(a.views, a.scraps), fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Sub, modifier = Modifier.padding(top = 2.dp))
                 val meta = listOfNotNull(a.target.ifBlank { null }?.let { "대상 $it" }, a.apply.ifBlank { null }?.let { "지원 $it" }).joinToString(" · ")
                 if (meta.isNotBlank()) Text(meta, fontSize = 14.sp, lineHeight = 20.sp, color = Ui.Sub, modifier = Modifier.padding(top = 2.dp))
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
