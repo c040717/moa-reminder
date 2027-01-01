@@ -22,7 +22,7 @@ const POOL = {
   TIMEZONE: 'Asia/Seoul',
   CACHE_SECONDS: 600, // 10분 동안 같은 결과를 돌려준다 (시트를 고치면 최대 10분 뒤 반영)
   // 앱의 관심 분야 칩과 같은 이름. 새 분야를 만들면 앱에도 같이 추가해야 한다
-  FIELDS: ['마케팅·콘텐츠', '금융·경제', '해커톤·개발', '디자인', '기자단·에디터', '공모전', '인턴', '봉사·사회공헌'],
+  FIELDS: ['마케팅·콘텐츠', '금융·경제', '해커톤·개발', '디자인', '기자단·에디터', '공모전', '인턴', '봉사·사회공헌', '기타 활동'],
 };
 
 /** 앱·웹이 부르는 주소. ?nocache=1 이면 캐시 없이 바로 읽는다(시트 고친 직후 확인용). */
@@ -31,7 +31,8 @@ function doGet(e) {
   const cache = CacheService.getScriptCache();
   let json = noCache ? null : cache.get('pool');
   if (!json) {
-    json = JSON.stringify({ updatedAt: new Date().toISOString(), items: readPool_() });
+    const h = readHealth_(); // 마지막 수집 기록: acts 함수·알림·매일 점검(GitHub Actions)이 본다
+    json = JSON.stringify({ updatedAt: new Date().toISOString(), collectedAt: h.at || '', collect: h, items: readPool_() });
     // 캐시 한 칸은 100KB까지. 넘으면 캐시 없이 돌려준다
     if (json.length < 100000) cache.put('pool', json, POOL.CACHE_SECONDS);
   }
@@ -89,10 +90,11 @@ function autoVerify() {
   if (!String(sheet.getRange(1, 11).getValue()).trim()) sheet.getRange(1, 11).setValue('확인 메모').setFontWeight('bold');
   const rows = sheet.getRange(2, 1, last - 1, 11).getValues();
   const today = Utilities.formatDate(new Date(), POOL.TIMEZONE, 'yyyy-MM-dd');
-  let ok = 0, fail = 0;
+  let ok = 0, fail = 0, blocked = 0;
   const started = Date.now();
   rows.forEach((r, i) => {
-    if (Date.now() - started > 4.5 * 60 * 1000) return; // 남은 줄은 다음 실행 때
+    if (Date.now() - started > 3.5 * 60 * 1000) return; // 수집까지 합쳐 6분 제한. 남은 줄은 8시 대조 때
+    if (blocked >= 5) return; // 사이트가 연달아 거절하면 멈춘다 (더 두드리면 오래 막힌다)
     const row = i + 2;
     if (!String(r[0] || '').trim()) return;
     if (String(r[8] || '').trim().toUpperCase() !== 'N') return; // 이미 게시했거나 다른 표시
@@ -102,10 +104,13 @@ function autoVerify() {
     const d = normDate_(r[3]);
     if (!/^https?:\/\//.test(link)) { note('자동 확인 실패: 링크 없음'); fail++; return; }
     if (!d && !always) { note('자동 확인 실패: 마감일이 날짜가 아님'); fail++; return; }
-    if (d && d < today) { note('마감 지남'); return; }
+    if (d && d < today) { if (!/마감 지남/.test(String(r[10] || ''))) note('마감 지남'); return; }
+    Utilities.sleep(700); // 쉬지 않고 읽으면 링커리어가 500 오류로 막는다
     const html = fetchText_(link);
-    if (!html) { note('자동 확인 실패: 페이지를 열 수 없음(사람 확인 필요)'); fail++; return; }
-    const found = always ? SSGSAG.ROLLING.test(html) : datePatterns_(d).some((p) => html.indexOf(p) >= 0);
+    if (!html) { blocked++; note('자동 확인 실패: 페이지를 열 수 없음(다음에 다시 시도)'); fail++; return; }
+    blocked = 0;
+    const found = always ? SSGSAG.ROLLING.test(html)
+      : datePatterns_(d).some((p) => html.indexOf(p) >= 0) || linkareerClose_(html, link) === d;
     if (found) {
       sheet.getRange(row, 9).setValue('Y');
       note(always ? '자동 확인: 페이지에 상시 모집 있음 → 게시' : '자동 확인: 페이지에 같은 마감일 있음 → 게시');
@@ -117,6 +122,16 @@ function autoVerify() {
   });
   CacheService.getScriptCache().remove('pool');
   Logger.log(`자동 대조: 게시 ${ok}건, 확인 필요 ${fail}건`);
+  return { ok, fail, blocked: blocked >= 5 };
+}
+
+/** 링커리어 공고 페이지의 정리된 데이터에 적힌 마감일 (화면에 날짜가 글자로 없는 공고가 있다). 없으면 ''. */
+function linkareerClose_(html, link) {
+  const id = (String(link).match(/linkareer\.com\/activity\/(\d+)/) || [])[1];
+  const m = id && html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) return '';
+  const a = activitiesIn_(m[1])[id];
+  return a && a.close ? Utilities.formatDate(new Date(a.close), POOL.TIMEZONE, 'yyyy-MM-dd') : '';
 }
 
 /** 매일 아침 8시에 autoVerify가 돌게 한다 (여러 번 눌러도 하나만 남음). */
@@ -160,9 +175,10 @@ function datePatterns_(d) {
 const LINKAREER = {
   LISTS: [['activity', '대외활동'], ['contest', '공모전'], ['intern', '인턴']],
   PAGES: 3,          // 목록마다 앞쪽 몇 페이지 (한 페이지 약 20개, 최신순)
-  MAX_NEW: 80,       // 한 번에 추가하는 최대 개수 (Apps Script 6분 제한 여유)
+  MAX_NEW: 150,      // 한 번에 추가하는 최대 개수 (보통 하루 60~100개. 넘치면 기록에 남는다)
+  EDUCATION: 6,      // activityTypeID 6 = 대외활동 목록에 섞여 나오는 교육 광고
   // 교육과정·국비 광고 같은 건 대외활동 공고로 보지 않는다
-  SKIP: /국비|교육과정|실무과정|취득과정|교육생|수강생|아카데미|부트캠프 수강|강의 수강/,
+  SKIP: /국비|내배카드|부트캠프|평생교육원|무료 라이브|교육과정|실무과정|취득과정|교육생|수강생|아카데미|부트캠프 수강|강의 수강/,
   RULES: [
     ['인턴', /인턴|intern/i],
     ['기자단·에디터', /기자단|기자|에디터|editor|리포터|블로그/i],
@@ -176,9 +192,38 @@ const LINKAREER = {
 
 /** 매일 아침: 링커리어·슥삭에서 새 공고 수집 → 바로 자동 대조(게시). 트리거가 부른다. */
 function dailyActivities() {
-  collectLinkareer();
-  try { collectSsgsag(); } catch (e) { Logger.log('슥삭 수집 실패: ' + e); } // 한쪽이 실패해도 나머지는 돈다
-  autoVerify();
+  const run = (f) => { try { return f(); } catch (e) { return { error: String(e).slice(0, 200) }; } }; // 한쪽이 실패해도 나머지는 돈다
+  const health = { at: new Date().toISOString(), linkareer: run(collectLinkareer), ssgsag: run(collectSsgsag) };
+  health.problems = healthProblems_(health);
+  saveHealth_(health); // 대조 중에 시간 제한으로 끊겨도 수집 기록은 남게 먼저 한 번
+  health.verify = run(autoVerify);
+  if (health.verify && health.verify.error) health.problems.push('대조 실패 ' + health.verify.error);
+  if (health.verify && health.verify.blocked) health.problems.push('공고 페이지가 연달아 막혀 게시를 멈춤');
+  saveHealth_(health);
+  // 실패로 끝내야 구글이 "스크립트 실패" 메일을 보낸다. 공고 추가·게시는 위에서 이미 끝난 뒤다
+  if (health.problems.length) throw new Error('대외활동 수집 이상: ' + health.problems.join(' / '));
+}
+
+/** 수집 결과에서 이상한 점을 글로. 없으면 빈 배열. (조용히 비거나 버려지는 일을 잡는다) */
+function healthProblems_(h) {
+  const out = [];
+  [['링커리어', h.linkareer], ['슥삭', h.ssgsag]].forEach(([name, r]) => {
+    if (!r || r.error) { out.push(`${name}: 수집 실패 ${(r && r.error) || ''}`); return; }
+    if (r.failed) out.push(`${name}: 못 읽은 목록 ${r.failed}개`);
+    if (!r.seen) out.push(`${name}: 읽은 공고 0개(사이트 구조가 바뀌었을 수 있음)`);
+    else if (r.dropped / r.seen > 0.2) out.push(`${name}: 공고 ${r.seen}개 중 ${r.dropped}개를 이유 없이 버림`);
+    if (r.capped) out.push(`${name}: 하루 최대 개수를 넘겨 ${r.capped}개를 못 넣음`);
+  });
+  return out;
+}
+
+function saveHealth_(h) {
+  PropertiesService.getScriptProperties().setProperty('collectHealth', JSON.stringify(h));
+  CacheService.getScriptCache().remove('pool');
+}
+
+function readHealth_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('collectHealth') || '{}'); } catch (e) { return {}; }
 }
 
 /** 링커리어 목록에서 새 공고를 시트에 추가 (게시 N). */
@@ -189,22 +234,25 @@ function collectLinkareer() {
   const known = new Set(last >= 2 ? sheet.getRange(2, 5, last - 1, 1).getValues().map((r) => normLink_(r[0])) : []);
   const knownTitles = new Set(last >= 2 ? sheet.getRange(2, 1, last - 1, 1).getValues().map((r) => normTitle_(r[0])) : []);
   const rows = [];
-  let skipped = 0, failedPages = 0;
+  // seen 읽은 공고, edu 교육 광고라 뺀 것, dropped 마감일이 없어 못 넣은 것, capped 최대 개수를 넘겨 못 넣은 것
+  let seen = 0, edu = 0, dropped = 0, capped = 0, failedPages = 0;
   for (const [path, kind] of LINKAREER.LISTS) {
     for (let page = 1; page <= LINKAREER.PAGES; page++) {
       const url = `https://linkareer.com/list/${path}` + (page > 1 ? `?page=${page}` : '');
-      const items = linkareerList_(url);
-      if (!items) { failedPages++; continue; }
+      let items = linkareerList_(url);
+      if (!items || !items.length) { Utilities.sleep(5000); items = linkareerList_(url); } // 한 번 더
+      if (!items || !items.length) { failedPages++; continue; }
       items.forEach((a) => {
-        if (rows.length >= LINKAREER.MAX_NEW) return;
+        seen++;
         const link = `https://linkareer.com/activity/${a.id}`;
         if (known.has(normLink_(link)) || knownTitles.has(normTitle_(a.title))) return;
-        if (!a.close) { skipped++; return; }
+        if (a.type === LINKAREER.EDUCATION) { edu++; return; }
+        if (!a.close) { dropped++; return; }
         const deadline = Utilities.formatDate(new Date(a.close), POOL.TIMEZONE, 'yyyy-MM-dd');
         if (deadline < today) return;
-        if (LINKAREER.SKIP.test(a.title)) { skipped++; return; }
+        if (LINKAREER.SKIP.test(a.title)) { edu++; return; }
+        if (rows.length >= LINKAREER.MAX_NEW) { capped++; return; }
         const fields = fieldsFor_(kind, a.title);
-        if (!fields.length) { skipped++; return; } // 어느 분야인지 모르는 대외활동은 넣지 않음
         rows.push([a.title.slice(0, 120), String(a.org || '').slice(0, 60), fields.join(', '), deadline, link,
           '', '', '', 'N', today, `${today} 자동 수집(링커리어 ${kind})`]);
         known.add(normLink_(link)); knownTitles.add(normTitle_(a.title));
@@ -213,7 +261,9 @@ function collectLinkareer() {
     }
   }
   if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 11).setValues(rows);
-  Logger.log(`링커리어 수집: 새 공고 ${rows.length}건 추가, 건너뜀 ${skipped}건` + (failedPages ? `, 못 읽은 페이지 ${failedPages}개(구조가 바뀌었을 수 있음)` : ''));
+  const result = { seen, added: rows.length, edu, dropped, capped, failed: failedPages };
+  Logger.log('링커리어 수집: ' + JSON.stringify(result));
+  return result;
 }
 
 /** 목록 페이지의 __NEXT_DATA__에서 공고(Activity)만 꺼낸다. 실패하면 null. */
@@ -221,19 +271,25 @@ function linkareerList_(url) {
   const html = fetchText_(url);
   const m = html && html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
   if (!m) return null;
+  const out = activitiesIn_(m[1]);
+  return Object.keys(out).map((k) => out[k]);
+}
+
+/** __NEXT_DATA__ 글자 → { 공고 번호: 공고 } */
+function activitiesIn_(json) {
   let data;
-  try { data = JSON.parse(m[1]); } catch (e) { return null; }
+  try { data = JSON.parse(json); } catch (e) { return {}; }
   const out = {};
   const walk = (o) => {
     if (Array.isArray(o)) { o.forEach(walk); return; }
     if (!o || typeof o !== 'object') return;
     if (o.__typename === 'Activity' && o.title && o.id) {
-      out[o.id] = { id: String(o.id), title: String(o.title).trim(), org: o.organizationName || '', close: o.recruitCloseAt || null };
+      out[o.id] = { id: String(o.id), title: String(o.title).trim(), org: o.organizationName || '', close: o.recruitCloseAt || null, type: o.activityTypeID };
     }
     Object.keys(o).forEach((k) => walk(o[k]));
   };
   walk(data);
-  return Object.keys(out).map((k) => out[k]);
+  return out;
 }
 
 // ───────────── 자동 수집 (슥삭, 2026-12-23부터) ─────────────
@@ -262,26 +318,27 @@ function collectSsgsag(pages) {
   const known = new Set(last >= 2 ? sheet.getRange(2, 5, last - 1, 1).getValues().map((r) => normLink_(r[0])) : []);
   const knownTitles = new Set(last >= 2 ? sheet.getRange(2, 1, last - 1, 1).getValues().map((r) => normTitle_(r[0])) : []);
   const rows = [];
-  let skipped = 0, failedPages = 0;
+  let seen = 0, edu = 0, dropped = 0, capped = 0, failedPages = 0;
   for (const [cat, kind] of SSGSAG.LISTS) {
-    for (let page = 1; page <= maxPages && rows.length < maxNew; page++) {
-      const data = ssgsagList_(cat, page);
+    for (let page = 1; page <= maxPages; page++) {
+      let data = ssgsagList_(cat, page);
+      if (!data) { Utilities.sleep(5000); data = ssgsagList_(cat, page); } // 한 번 더
       if (!data) { failedPages++; break; }
       data.items.forEach((a) => {
-        if (rows.length >= maxNew) return;
+        seen++;
         const link = `https://www.ssgsag.kr/posters/${a.posterIdx}`;
         const org = String(a.companyName || (String(a.posterName).match(/^\[([^\]]+)\]/) || [])[1] || '').trim();
         const title = ssgsagTitle_(a.posterName, org);
-        if (!title) return;
+        if (!title) { dropped++; return; }
         if (known.has(normLink_(link)) || knownTitles.has(normTitle_(title))) return;
         let end = String(a.posterEndDate || '').slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) { skipped++; return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(end)) { dropped++; return; }
         if (end < today) return;
         // "채용 시 마감" 공고는 마감일 칸에 1년 뒤 날짜가 들어 있다 → 상시로
         if (SSGSAG.ROLLING.test(String(a.period || '')) && daysBetween_(today, end) > 180) end = '상시';
-        if (LINKAREER.SKIP.test(title)) { skipped++; return; }
+        if (LINKAREER.SKIP.test(title)) { edu++; return; }
+        if (rows.length >= maxNew) { capped++; return; }
         const fields = fieldsFor_(kind, `${org} ${title}`); // 기관 이름도 분야 힌트로 (예: 회계법인 → 금융·경제)
-        if (!fields.length) { skipped++; return; }
         rows.push([title.slice(0, 120), org.slice(0, 60), fields.join(', '), end, link,
           '', '', '', 'N', today, `${today} 자동 수집(슥삭 ${kind})`]);
         known.add(normLink_(link)); knownTitles.add(normTitle_(title));
@@ -291,13 +348,22 @@ function collectSsgsag(pages) {
     }
   }
   if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 11).setValues(rows);
-  Logger.log(`슥삭 수집: 새 공고 ${rows.length}건 추가, 건너뜀 ${skipped}건` + (failedPages ? `, 못 읽은 목록 ${failedPages}개(API가 바뀌었을 수 있음)` : ''));
+  const result = { seen, added: rows.length, edu, dropped, capped, failed: failedPages };
+  Logger.log('슥삭 수집: ' + JSON.stringify(result));
+  return result;
 }
 
 /** 처음 한 번: 슥삭에 지금 올라와 있는 공고를 깊이 읽어 채운 뒤 바로 대조. 편집기에서 실행. */
 function backfillSsgsag() {
   collectSsgsag(30);
   autoVerify();
+}
+
+/** 한 번: 그동안 버려진 대외활동을 깊이(목록마다 8페이지) 읽어 채운다. 편집기에서 실행. 남은 대조는 8시 트리거가 이어서 한다. */
+function backfillMissed() {
+  LINKAREER.PAGES = 8;
+  SSGSAG.PAGES = 12;
+  dailyActivities();
 }
 
 /** 슥삭 목록 API 한 페이지. 실패하면 null. */
@@ -329,7 +395,8 @@ function fieldsFor_(kind, title) {
   if (kind === '인턴') set.push('인턴');
   if (kind === '공모전') set.push('공모전');
   LINKAREER.RULES.forEach(([field, re]) => { if (re.test(title) && set.indexOf(field) < 0) set.push(field); });
-  return set.slice(0, 3);
+  // 제목으로 분야를 모르면 버리지 않고 '기타 활동'으로. (2027-01-02까지는 버려서 대외활동의 40%가 빠졌다)
+  return set.length ? set.slice(0, 3) : ['기타 활동'];
 }
 
 function normTitle_(t) {

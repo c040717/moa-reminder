@@ -13,6 +13,16 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 // 공고 풀 Apps Script 웹 앱 (공개 읽기 전용 — web/config.js와 같은 주소)
 const SOURCE = "https://script.google.com/macros/s/AKfycbwIL1_a5U0pL1Q9yl7x5aosZ0wmIIuT3P5MW_7rXsiB6Hc7unj5RFpud2_n7tkEDne1tg/exec";
 const FRESH_MS = 3 * 60 * 60 * 1000;
+const RETRY_MS = 5 * 60 * 1000;
+
+/** 사본이 아직 쓸 만한지. 3시간이 안 됐어도 오늘 아침 수집(7시대, 8시대에 한 번 더 확인) 전에 받은 사본이면 새로 받는다.
+ *  (그러지 않으면 9시 "새 공고" 알림이 어제 목록을 보고 그날 알림을 건너뛴다) */
+function isFresh(at: number, now: number): boolean {
+  if (now - at >= FRESH_MS) return false;
+  const DAY = 86400_000, KST = 9 * 3600_000;
+  const midnight = Math.floor((now + KST) / DAY) * DAY - KST;
+  return ![8.25, 9.25].some((h) => { const t = midnight + h * 3600_000; return now >= t && at < t; });
+}
 
 function serverKey(): string {
   const legacy = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -27,6 +37,8 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), { auth: { pe
 
 // 같은 서버 안에서는 메모리 사본을 먼저 쓴다
 let mem: { body: string; at: number } | null = null;
+// 원본이 안 될 때 모든 사람이 매번 기다리지 않게, 실패하면 5분 동안은 사본을 바로 준다
+let failedAt = 0;
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -39,11 +51,11 @@ const headers = {
 
 async function fromSource(): Promise<string | null> {
   try {
-    const r = await fetch(SOURCE, { redirect: "follow", signal: AbortSignal.timeout(25_000) });
+    const r = await fetch(SOURCE, { redirect: "follow", signal: AbortSignal.timeout(12_000) });
     if (!r.ok) return null;
     const text = await r.text();
     const j = JSON.parse(text);
-    if (!j || !Array.isArray(j.items)) return null; // 모양이 이상하면 저장하지 않는다
+    if (!j || !Array.isArray(j.items) || !j.items.length) return null; // 모양이 이상하거나 비었으면 저장하지 않는다
     return text;
   } catch {
     return null;
@@ -52,16 +64,18 @@ async function fromSource(): Promise<string | null> {
 
 async function load(): Promise<string | null> {
   const now = Date.now();
-  if (mem && now - mem.at < FRESH_MS) return mem.body;
+  if (mem && (isFresh(mem.at, now) || now - failedAt < RETRY_MS)) return mem.body;
   const { data } = await db.from("moa_acts_cache").select("body, fetched_at").eq("id", 1).maybeSingle();
   const saved = data?.body ? { body: String(data.body), at: Date.parse(String(data.fetched_at)) } : null;
-  if (saved && now - saved.at < FRESH_MS) { mem = saved; return saved.body; }
+  if (saved && (isFresh(saved.at, now) || now - failedAt < RETRY_MS)) { mem = saved; return saved.body; }
   const fresh = await fromSource();
   if (fresh) {
     mem = { body: fresh, at: now };
     await db.from("moa_acts_cache").upsert({ id: 1, body: fresh, fetched_at: new Date(now).toISOString() });
     return fresh;
   }
+  failedAt = now;
+  if (saved) mem = saved;
   return saved?.body ?? mem?.body ?? null; // 원본이 안 되면 마지막 사본
 }
 

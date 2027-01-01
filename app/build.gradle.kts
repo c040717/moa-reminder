@@ -21,8 +21,8 @@ android {
         applicationId = "kr.teamreminder.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "2.17"
+        versionCode = 32
+        versionName = "2.19"
         buildConfigField("String", "SUPABASE_URL", "\"${localProps.getProperty("supabase.url", "")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${localProps.getProperty("supabase.key", "")}\"")
         // 카카오 네이티브 앱 키 (local.properties의 kakao.native). 없으면 카카오 로그인 버튼이 안 보인다

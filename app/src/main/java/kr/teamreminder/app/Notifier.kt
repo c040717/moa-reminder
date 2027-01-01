@@ -232,7 +232,9 @@ object Notifier {
         if (now.hour < 9) return
         val today = now.toLocalDate()
         if (p.getString("actsDay", null) == today.toString()) return
-        val fresh = Acts.load(ctx).filter { it.addedAt == today && it.fields.any { f -> f in mine } }
+        val todays = Acts.load(ctx).filter { it.addedAt == today }
+        if (todays.isEmpty() && now.hour < 11) return // 오늘 수집이 늦을 수 있어 11시까지는 다시 확인한다
+        val fresh = todays.filter { it.fields.any { f -> f in mine } }
         p.edit().putString("actsDay", today.toString()).apply()
         if (fresh.isEmpty()) return
         show(

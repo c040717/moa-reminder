@@ -1562,7 +1562,11 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(actsReload) {
             loading = true
             error = null
-            try { items = Acts.load(this@MainActivity) } catch (e: Exception) { error = "공고를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요." }
+            try { items = Acts.load(this@MainActivity) } catch (e: Exception) {
+                // 이미 받아 둔 목록이 있으면 지우지 않고 그대로 보여 준다
+                if (items.isNotEmpty()) toast("새 공고를 불러오지 못했어요. 받아 둔 목록을 보여 드려요.")
+                else error = "공고를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요."
+            }
             loading = false
         }
         val mine = p.interests

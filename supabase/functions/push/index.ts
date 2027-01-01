@@ -35,7 +35,7 @@ const ORIGINS = [
 ];
 // 대외활동 공고 풀 (Apps Script 웹 앱, 공개 읽기 전용 — web/config.js와 같은 주소)
 const ACTS_URL = "https://script.google.com/macros/s/AKfycbwIL1_a5U0pL1Q9yl7x5aosZ0wmIIuT3P5MW_7rXsiB6Hc7unj5RFpud2_n7tkEDne1tg/exec";
-const ACT_FIELDS = ["마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌"];
+const ACT_FIELDS = ["마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌", "기타 활동"];
 const JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
 );
@@ -287,7 +287,12 @@ async function newActs() {
 
   const r = await fetch(ACTS_URL, { redirect: "follow" });
   if (!r.ok) throw new Error(`acts ${r.status}`);
-  const items: any[] = (await r.json())?.items ?? [];
+  const pool = await r.json();
+  const items: any[] = pool?.items ?? [];
+  // 오늘 수집이 아직이면 조금 뒤에 다시 (정오까지). 어제 목록을 보고 오늘 몫을 끝내지 않게
+  const collected = Date.parse(pool?.collectedAt ?? "");
+  const collectedDay = collected ? new Date(collected + 9 * 3600e3).toISOString().slice(0, 10) : today;
+  if (collectedDay !== today && kstNow.getUTCHours() < 12) return { skipped: "notCollected" };
   // 오늘 몫은 이걸로 끝 (공고가 없어도). 실패하면 위에서 throw → 다음 tick에서 다시
   await db.from("moa_config").upsert({ key: "acts_day", value: today }, { onConflict: "key" });
   const fresh = items.filter((it) => it?.addedAt === today && typeof it.title === "string");

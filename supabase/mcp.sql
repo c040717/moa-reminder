@@ -30,3 +30,7 @@ alter table public.moa_ai_links enable row level security; -- 정책 없음: 공
 alter table public.moa_ai_codes enable row level security;
 revoke all on public.moa_ai_links, public.moa_ai_codes from anon, authenticated;
 grant select, insert, update, delete on public.moa_ai_links, public.moa_ai_codes to service_role;
+
+-- 2.19: 연결마다 "일정 등록·삭제 허용" (기본 꺼짐 = 읽기만). 이미 만든 표에도 다시 실행해도 된다.
+alter table public.moa_ai_links add column if not exists can_write boolean not null default false;
+alter table public.moa_ai_codes add column if not exists can_write boolean not null default false;

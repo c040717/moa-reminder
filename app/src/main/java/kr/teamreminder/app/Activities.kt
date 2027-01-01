@@ -29,7 +29,7 @@ data class Act(
 
 object Acts {
     /** 앱의 관심 분야 칩. 시트의 '분야' 열·Apps Script FIELDS와 같은 이름이어야 한다. */
-    val FIELDS = listOf("마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌")
+    val FIELDS = listOf("마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌", "기타 활동")
 
     /** 공고 풀 주소가 있으면 true. 디버그 빌드는 주소가 없어도 예시 목록(assets/dev-activities.json)을 쓴다. */
     val available: Boolean get() = BuildConfig.ACTIVITIES_URL.isNotBlank() || BuildConfig.DEBUG
