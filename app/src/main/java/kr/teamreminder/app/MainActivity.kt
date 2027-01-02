@@ -631,7 +631,7 @@ class MainActivity : ComponentActivity() {
                         AddButton(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp)) { overlay = OV_ADD }
                     }
                 }
-                if (onMain) BottomBar(tab = tab, onSelect = { tab = it })
+                if (onMain) BottomBar(tab = tab, onSelect = { if (it == tab) TabTaps.tryEmit(Unit) else tab = it })
             }
         }
         deleting?.let { DeleteDialog(it) }
@@ -841,7 +841,7 @@ class MainActivity : ComponentActivity() {
         }
 
         Column(
-            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding()
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberTabScrollState()).navigationBarsPadding()
                 .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1595,6 +1595,7 @@ class MainActivity : ComponentActivity() {
 
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = rememberTabListState(),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1919,6 +1920,7 @@ class MainActivity : ComponentActivity() {
         val later = groups.filter { it.first > today.plusDays(1) }
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = rememberTabListState(),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -2423,6 +2425,7 @@ class MainActivity : ComponentActivity() {
 
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = rememberTabListState(),
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

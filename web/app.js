@@ -539,6 +539,27 @@ async function saveMember(tid, name, title) {
 
 // 실시간 수신 오류: 방금 나간 그룹은 정리되기 직전에 "권한 없음"이 한 번 오므로 그건 넘긴다
 function listenFailed(e) { if (!String(e?.code).includes("permission-denied")) toast(message(e)); }
+/** 보고 있는 화면을 맨 위까지 한 번에 미끄러지듯 올린다. 이미 맨 위면 false. 도중에 손으로 스크롤하면 바로 멈춘다. */
+let gliding = 0;
+function glideToTop() {
+  const el = document.querySelector(".msgs, .content"), top = el?.scrollTop;
+  if (!top) return false;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { el.scrollTop = 0; return true; }
+  // 화면 6장보다 멀면 가장 빠르게 지나는 순간에 가운데를 건너뛴다 (공고가 1,000개여도 0.7초 안에)
+  const far = el.clientHeight * 6, dist = Math.min(top, far), ms = 350 + 350 * (dist / far), id = ++gliding;
+  const stop = () => { if (gliding === id) gliding++; };
+  for (const e of ["wheel", "touchstart", "pointerdown"]) el.addEventListener(e, stop, { once: true, passive: true });
+  let start;
+  const step = (t) => {
+    if (gliding !== id) return;
+    start ??= t;
+    const p = Math.min(1, (t - start) / ms), e = p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
+    el.scrollTop = e < 0.5 ? top - dist * e : dist * (1 - e);
+    if (p < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return true;
+}
 function scrollChat() { requestAnimationFrame(() => { const m = document.querySelector(".msgs"); if (m) m.scrollTop = m.scrollHeight; }); }
 async function sendText(text) {
   const t = text.trim(); if (!t) return;
@@ -1845,7 +1866,8 @@ $app.addEventListener("click", async (ev) => {
       break;
     }
     case "plans": toast("요금제는 곧 열려요. Pro는 처음 3달 무료예요."); break;
-    case "tab": S.tab = v; if (v === "groups") { S.error = null; S.lmsMsg = null; } render(); if (v === "chat") scrollChat(); if (v === "acts") loadActs(); break;
+    case "tab": if (v === S.tab && !S.overlay && !S.editingId && glideToTop()) break; // 보고 있는 탭을 한 번 더 누르면 맨 위로
+      S.tab = v; if (v === "groups") { S.error = null; S.lmsMsg = null; } render(); if (v === "chat") scrollChat(); if (v === "acts") loadActs(); break;
     case "interest": toggleInterest(v); break;
     case "act-add": S.busy = true; render(); await addActivity(id); S.busy = false; render(); break;
     case "add": S.overlay = "add"; S.draft = null; render(); break;

@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -252,7 +251,7 @@ fun ChatScreen(teamId: String, me: Member, members: Map<String, Member>, onError
     var deleting by remember { mutableStateOf<ChatMessage?>(null) }
     var reporting by remember { mutableStateOf<ChatMessage?>(null) }
     var blocking by remember { mutableStateOf<ChatMessage?>(null) }
-    val listState = rememberLazyListState()
+    val listState = rememberTabListState()
     val context = LocalContext.current
     Blocks.of(context, me.uid)
     val blocked = Blocks.set
