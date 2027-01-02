@@ -11,6 +11,13 @@ export function problems(pool, now = Date.now()) {
   if (!at) out.push("마지막 수집 시각이 없어요.");
   else if (now - at > LIMIT_H * 3600e3) out.push(`마지막 수집이 ${Math.round((now - at) / 3600e3)}시간 전이에요.`);
   for (const p of pool?.collect?.problems || []) out.push(p);
+  // 아침마다 사이트와 맞추는 일(수정 반영·내려간 공고 숨기기)이 돌았는지
+  const sync = pool?.collect?.sync;
+  if (!sync) out.push("공고를 사이트와 맞춘 기록이 없어요.");
+  else {
+    if (!sync.done && sync.runs >= 5) out.push("공고 맞추기를 끝까지 못 했어요.");
+    if (sync.unread > 10) out.push(`맞추는 중에 못 읽은 공고·목록이 ${sync.unread}개예요.`);
+  }
   // 새 공고가 나흘째 없으면 수집은 돌아도 게시가 막힌 것 (주말·연휴 사흘은 정상)
   const newest = items.reduce((m, x) => ((x.addedAt || "") > m ? x.addedAt : m), "");
   if (newest && now - Date.parse(`${newest}T00:00:00+09:00`) > 5 * 86400e3) out.push(`가장 새 공고가 ${newest}에 들어온 거예요.`);

@@ -404,7 +404,8 @@ async function disablePush() {
 // 마감이 없으면 예약할 시각도 없으니, 전에 예약한 것만 지운다
 const scheduleDue = (t) => t.teamId && pushFn(!hasDue(t) ? { action: "cancel", teamId: t.teamId, taskId: t.id } : { action: "schedule", teamId: t.teamId, taskId: t.id, title: t.title, dueAt: t.dueAt, shared: !!t.shared, category: t.category || "" });
 /** 대외활동 관심 분야를 알림 서버에 맞춰 둔다 ("관심 분야 새 공고" 알림용) */
-const syncInterests = (fields) => pushFn({ action: "interests", fields });
+// 인턴 제외·인턴만도 같이 보내, 탭에서 안 보이는 공고가 알림으로 오지 않게 한다
+const syncInterests = () => pushFn({ action: "interests", fields: [...myFields(), ...({ none: ["인턴 제외"], only: ["인턴만"] }[internMode()] || [])] });
 function visible(list) {
   const now = Date.now();
   return list.filter((t) => {
@@ -767,7 +768,7 @@ async function startSession(user) {
     const want = new URLSearchParams(location.search).get("tab");
     if (want === "chat" || want === "list" || want === "calendar" || want === "acts") S.tab = want;
     listenTasks(); listenChat(); listenMembers();
-    syncInterests(S.profile.interests || []);
+    syncInterests();
     render();
     // LMS를 연결해 두었으면 30분 넘게 지났을 때 열 때마다 새로 가져온다
     lmsMigrate().then((moved) => {
@@ -1064,7 +1065,14 @@ function TaskRow(t, inner = false) {
 
 // ───────────── 대외활동 (분야별 맞춤 공고) ─────────────
 // 관리자가 모은 '모아 공고 풀' 시트를 Apps Script 웹 앱으로 읽는다. 이용자는 관심 분야만 골라 본다.
-const ACT_FIELDS = ["마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌", "기타 활동"];
+const ACT_FIELDS = ["마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "봉사·사회공헌", "기타 활동"];
+// 인턴은 분야가 아니라 따로 고른다: 마케팅·콘텐츠를 고르면 마케팅 인턴도 나오고, 빼거나 인턴만 볼 수도 있다
+const ACT_INTERN_MODES = [["all", "인턴 포함"], ["none", "인턴 제외"], ["only", "인턴만"]];
+/** 고른 관심 분야. 예전에 분야로 골랐던 '인턴'은 뺀다. */
+const myFields = () => (S.profile?.interests || []).filter((x) => ACT_FIELDS.includes(x));
+/** 인턴 보기. 아직 고른 적이 없고 예전에 '인턴' 분야만 골라 둔 사람은 '인턴만'으로 이어 준다. */
+const internMode = () => S.acts.f.internMode || ((S.profile?.interests || []).includes("인턴") && !myFields().length ? "only" : "all");
+const isIntern = (a) => (a.fields || []).includes("인턴");
 const actsUrl = () => activities?.url || (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? "dev-activities.json" : "");
 S.acts = { items: [], loading: false, error: null, at: 0 };
 async function loadActs(force = false) {
@@ -1105,6 +1113,7 @@ function readActFilter() {
   try { f = JSON.parse(localStorage.getItem("moa.acts.filter") || "{}") || {}; } catch { /* 저장 막힘 */ }
   const pick = (v, all) => (Array.isArray(v) ? v.filter((x) => all.includes(x)) : []);
   return { kinds: pick(f.kinds, ACT_KINDS), intern: pick(f.intern, ACT_INTERN), noLocal: f.noLocal === true,
+    internMode: ACT_INTERN_MODES.some(([k]) => k === f.internMode) ? f.internMode : "",
     sort: ACT_SORTS.some(([k]) => k === f.sort) ? f.sort : "new" };
 }
 S.acts.f = readActFilter();
@@ -1115,10 +1124,11 @@ function setActFilter(next) {
 }
 const toggled = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const actKind = (a) => (ACT_KINDS.includes(a.kind) ? a.kind : "유형 모름");
-function actMatches(a, f) {
-  return (!f.kinds.length || f.kinds.includes(actKind(a)))
+function actMatches(a, f, mode) {
+  return !(mode === "none" && isIntern(a)) && !(mode === "only" && !isIntern(a))
+    && (!f.kinds.length || f.kinds.includes(actKind(a)))
     && !(f.noLocal && a.local)
-    && (!f.intern.length || f.intern.some((k) => String(a.intern || "").includes(k)));
+    && (mode === "none" || !f.intern.length || f.intern.some((k) => String(a.intern || "").includes(k)));
 }
 function sortActs(list, sort) {
   const newest = (a, b) => String(b.addedAt || "").localeCompare(String(a.addedAt || ""));
@@ -1126,12 +1136,12 @@ function sortActs(list, sort) {
   if (sort === "scraps") return list.sort((a, b) => (b.scraps || 0) - (a.scraps || 0));
   return sort === "due" ? list : list.sort(newest); // 서버가 마감순으로 준다
 }
-function ActFilter(f, n) {
+function ActFilter(f, n, mode) {
   const chips = (act, all, on) => `<div class="chips">${all.map((v) => `<button class="chip ${on.includes(v) ? "on" : "lite"}" data-act="${act}" data-v="${esc(v)}" aria-pressed="${on.includes(v)}">${esc(v)}</button>`).join("")}</div>`;
   return `<button class="act-more" data-act="acts-filter" aria-expanded="${!!S.acts.open}"><span>상세 조건${n ? ` <b>${n}</b>` : ""}</span><span>${S.acts.open ? "접기" : "펼치기"}</span></button>
     ${S.acts.open ? `<div class="act-filter">
       <h4>기관 유형</h4>${chips("acts-kind", ACT_KINDS, f.kinds)}
-      <h4>인턴 종류</h4>${chips("acts-intern", ACT_INTERN, f.intern)}
+      ${mode === "none" ? "" : `<h4>인턴 종류</h4>${chips("acts-intern", ACT_INTERN, f.intern)}`}
       <h4>지역</h4><div class="chips"><button class="chip ${f.noLocal ? "on" : "lite"}" data-act="acts-local" aria-pressed="${f.noLocal}">지방 기관 제외</button></div>
       <p class="hint">기관 유형은 AI가 이름을 보고 나눈 거라 틀릴 수 있어요.</p>
       ${n ? `<button class="link" data-act="acts-clear">조건 지우기</button>` : ""}
@@ -1139,9 +1149,9 @@ function ActFilter(f, n) {
 }
 function Activities() {
   if (S.acts.at === 0 && !S.acts.loading && !S.acts.error) setTimeout(() => loadActs(), 0);
-  const mine = S.profile?.interests || [];
-  const f = S.acts.f, nCond = f.kinds.length + f.intern.length + (f.noLocal ? 1 : 0);
-  const list = S.acts.items.filter((a) => (!mine.length || (a.fields || []).some((x) => mine.includes(x))) && actMatches(a, f));
+  const mine = myFields(), mode = internMode();
+  const f = S.acts.f, nCond = f.kinds.length + (mode === "none" ? 0 : f.intern.length) + (f.noLocal ? 1 : 0);
+  const list = S.acts.items.filter((a) => (!mine.length || (a.fields || []).some((x) => mine.includes(x))) && actMatches(a, f, mode));
   // 처음엔 새로 올라온 공고부터 (마감순으로만 두면 새 공고가 뒤로 묻혀 업데이트가 안 되는 것처럼 보였다)
   sortActs(list, f.sort);
   const updated = S.acts.items.reduce((m, a) => ((a.addedAt || "") > m ? a.addedAt : m), "");
@@ -1167,12 +1177,13 @@ function Activities() {
   const body = !actsUrl() ? `<p class="empty">대외활동 공고를 준비하고 있어요.</p>`
     : S.acts.loading && !S.acts.items.length ? `<p class="empty">공고를 불러오는 중…</p>`
     : S.acts.error ? `<p class="empty">${esc(S.acts.error)}</p>`
-    : !list.length ? `<p class="empty">${nCond ? "고른 조건에 맞는 공고가 없어요.<br>상세 조건을 줄여 보세요." : mine.length ? "고른 분야에 지금 열린 공고가 없어요.<br>다른 분야도 골라 보세요." : "아직 공고가 없어요."}</p>` : cards;
+    : !list.length ? `<p class="empty">${nCond || mode !== "all" ? "고른 조건에 맞는 공고가 없어요.<br>조건을 줄여 보세요." : mine.length ? "고른 분야에 지금 열린 공고가 없어요.<br>다른 분야도 골라 보세요." : "아직 공고가 없어요."}</p>` : cards;
   return `<section class="content acts">
-    <div class="act-intro"><h2>관심 분야</h2><p>${mine.length || nCond ? `${mine.length ? `${mine.length}개 분야 ` : "조건에 맞는 "}공고 ${list.length}개` : "고르면 그 분야 공고만 보이고, 새 공고를 알려 드려요"}</p></div>
+    <div class="act-intro"><h2>관심 분야</h2><p>${mine.length || nCond || mode !== "all" ? `${mine.length ? `${mine.length}개 분야 ` : "조건에 맞는 "}공고 ${list.length}개` : "고르면 그 분야 공고만 보이고, 새 공고를 알려 드려요"}</p></div>
     <div class="chips act-chips">${ACT_FIELDS.map((f) => `<button class="chip ${mine.includes(f) ? "on" : "lite"}" data-act="interest" data-v="${esc(f)}" aria-pressed="${mine.includes(f)}">${esc(f)}</button>`).join("")}</div>
+    <div class="segctl seg3" style="margin-bottom:12px" role="group" aria-label="인턴 보기">${ACT_INTERN_MODES.map(([k, name]) => `<button class="${mode === k ? "on" : ""}" data-act="acts-interns" data-v="${k}" aria-pressed="${mode === k}">${name}</button>`).join("")}</div>
     ${updated ? `<p class="hint" style="margin:0 2px 8px">${Number(updated.slice(5, 7))}월 ${Number(updated.slice(8, 10))}일 업데이트 · 새 공고 ${list.filter((a) => a.addedAt === updated).length}개</p>
-    ${ActFilter(f, nCond)}
+    ${ActFilter(f, nCond, mode)}
     <div class="segctl four" style="margin-bottom:12px">${ACT_SORTS.map(([k, name]) => `<button class="${f.sort === k ? "on" : ""}" data-act="acts-sort" data-v="${k}" aria-pressed="${f.sort === k}">${name}</button>`).join("")}</div>` : ""}
     ${body}
   </section>`;
@@ -1221,10 +1232,12 @@ function mountAds() {
 }
 
 async function toggleInterest(f) {
-  const now = S.profile.interests || [];
+  const mode = internMode(); // 예전 '인턴' 분야가 지워져도 보던 대로
+  if (mode !== "all" && !S.acts.f.internMode) setActFilter({ internMode: mode });
+  const now = myFields();
   const next = now.includes(f) ? now.filter((x) => x !== f) : [...now, f];
   S.profile.interests = next; render();
-  syncInterests(next);
+  syncInterests();
   try { await updateDoc(doc(db, "users", S.user.uid), { interests: next }); } catch (e) { toast(message(e)); }
 }
 /** 공고를 내 일정(지금 그룹, 개인)으로: 마감일 23:59, 대외활동 카테고리, 메모에 기관·지원 방법·링크 */
@@ -1979,6 +1992,7 @@ $app.addEventListener("click", async (ev) => {
     case "acts-filter": S.acts.open = !S.acts.open; render(); break;
     case "acts-kind": setActFilter({ kinds: toggled(S.acts.f.kinds, v) }); break;
     case "acts-intern": setActFilter({ intern: toggled(S.acts.f.intern, v) }); break;
+    case "acts-interns": setActFilter({ internMode: v }); syncInterests(); break;
     case "acts-local": setActFilter({ noLocal: !S.acts.f.noLocal }); break;
     case "acts-clear": setActFilter({ kinds: [], intern: [], noLocal: false }); break;
     case "open": S.editingId = id; S.draft = null; render(); break;

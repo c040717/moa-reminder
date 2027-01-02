@@ -227,14 +227,17 @@ object Notifier {
     suspend fun checkNewActs(ctx: Context) {
         if (!Plan.isPro(ctx)) return // Pro 기능
         val p = prefs(ctx)
-        val mine = p.getStringSet("interests", null)?.takeIf { it.isNotEmpty() } ?: return
+        val saved = p.getStringSet("interests", null).orEmpty()
+        val mine = Acts.fieldsOf(saved)
+        val filter = ActFilter.load(ctx).orLegacy(saved)
+        if (mine.isEmpty() && !filter.onlyIntern) return
         val now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Seoul"))
         if (now.hour < 9) return
         val today = now.toLocalDate()
         if (p.getString("actsDay", null) == today.toString()) return
         val todays = Acts.load(ctx).filter { it.addedAt == today }
         if (todays.isEmpty() && now.hour < 11) return // 오늘 수집이 늦을 수 있어 11시까지는 다시 확인한다
-        val fresh = todays.filter { it.fields.any { f -> f in mine } }
+        val fresh = todays.filter { filter.inFields(it, mine) }
         p.edit().putString("actsDay", today.toString()).apply()
         if (fresh.isEmpty()) return
         show(

@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
                 if (p != null) {
                     // 관심 분야 새 공고 알림: 폰(앱이 꺼져 있을 때 확인)과 웹 알림 서버에 관심 분야를 맞춰 둔다
                     Notifier.saveInterests(this@MainActivity, p.interests)
-                    WebPush.interests(p.interests)
+                    WebPush.interests(ActFilter.load(this@MainActivity).forPush(p.interests))
                     // 앱을 열 때도 오늘 새 공고를 확인한다 (하루 한 번만 알림)
                     launch { runCatching { Notifier.checkNewActs(this@MainActivity) } }
                 }
@@ -1569,13 +1569,17 @@ class MainActivity : ComponentActivity() {
             }
             loading = false
         }
-        val mine = p.interests
+        val mine = Acts.fieldsOf(p.interests)
         // 처음엔 새로 올라온 공고부터 (마감순으로만 두면 새 공고가 뒤로 묻혀 업데이트가 안 되는 것처럼 보였다)
-        var filter by remember { mutableStateOf(ActFilter.load(this@MainActivity)) }
+        var filter by remember { mutableStateOf(ActFilter.load(this@MainActivity).orLegacy(p.interests)) }
         var filterOpen by rememberSaveable { mutableStateOf(false) }
-        fun setFilter(f: ActFilter) { filter = f; f.save(this@MainActivity) }
+        fun setFilter(f: ActFilter) {
+            val push = f.interns != filter.interns
+            filter = f; f.save(this@MainActivity)
+            if (push) WebPush.interests(f.forPush(p.interests))
+        }
         val list = remember(items, mine, filter) {
-            filter.sorted(items.filter { (mine.isEmpty() || it.fields.any { f -> f in mine }) && filter.matches(it) })
+            filter.sorted(items.filter { filter.inFields(it, mine) && filter.matches(it) })
         }
         val updated = items.mapNotNull { it.addedAt }.maxOrNull()
         val today = LocalDate.now()
@@ -1583,8 +1587,9 @@ class MainActivity : ComponentActivity() {
         fun toggle(f: String) {
             val next = if (f in mine) mine - f else mine + f
             profile = p.copy(interests = next)
+            filter.save(this@MainActivity) // 예전 '인턴' 분야가 지워져도 보던 대로
             Notifier.saveInterests(this@MainActivity, next)
-            WebPush.interests(next)
+            WebPush.interests(filter.forPush(next))
             scope.launch { try { Session.setInterests(next) } catch (e: Exception) { writeFailed(e) } }
         }
 
@@ -1599,7 +1604,7 @@ class MainActivity : ComponentActivity() {
                     Text(
                         when {
                             mine.isNotEmpty() -> "${mine.size}개 분야 공고 ${list.size}개"
-                            filter.count > 0 -> "조건에 맞는 공고 ${list.size}개"
+                            filter.active -> "조건에 맞는 공고 ${list.size}개"
                             else -> "고르면 그 분야만 · 새 공고 알림"
                         },
                         fontSize = 14.sp, color = Ui.Sub,
@@ -1609,6 +1614,8 @@ class MainActivity : ComponentActivity() {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Acts.FIELDS.forEach { f -> PillButton(f, onClick = { toggle(f) }, filled = f in mine) }
                 }
+                Spacer(Modifier.height(12.dp))
+                Segmented(Acts.INTERN_MODES, selected = filter.interns ?: 0, modifier = Modifier.fillMaxWidth()) { setFilter(filter.copy(interns = it)) }
                 if (updated != null) {
                     Spacer(Modifier.height(16.dp))
                     Text(
@@ -1625,7 +1632,7 @@ class MainActivity : ComponentActivity() {
                 loading && items.isEmpty() -> item { EmptyNote("공고를 불러오는 중…") }
                 error != null -> item { EmptyNote(error!!) }
                 list.isEmpty() -> item {
-                    EmptyNote(if (filter.count > 0) "고른 조건에 맞는 공고가 없어요.\n상세 조건을 줄여 보세요." else if (mine.isEmpty()) "아직 공고가 없어요." else "고른 분야에 지금 열린 공고가 없어요.\n다른 분야도 골라 보세요.")
+                    EmptyNote(if (filter.active) "고른 조건에 맞는 공고가 없어요.\n조건을 줄여 보세요." else if (mine.isEmpty()) "아직 공고가 없어요." else "고른 분야에 지금 열린 공고가 없어요.\n다른 분야도 골라 보세요.")
                 }
                 else -> list.forEachIndexed { i, a ->
                   item(key = a.id) {
@@ -1690,11 +1697,11 @@ class MainActivity : ComponentActivity() {
         }
         if (open) {
             chips("기관 유형", Acts.KINDS, f.kinds) { onChange(f.copy(kinds = it)) }
-            chips("인턴 종류", Acts.INTERN, f.intern) { onChange(f.copy(intern = it)) }
+            if (!f.hideIntern) chips("인턴 종류", Acts.INTERN, f.intern) { onChange(f.copy(intern = it)) }
             val local = "지방 기관 제외"
             chips("지역", listOf(local), if (f.noLocal) setOf(local) else emptySet()) { onChange(f.copy(noLocal = it.isNotEmpty())) }
             Text("기관 유형은 AI가 이름을 보고 나눈 거라 틀릴 수 있어요.", fontSize = 13.sp, color = Ui.Sub, modifier = Modifier.padding(top = 12.dp))
-            if (f.count > 0) TextButton(onClick = { onChange(ActFilter(sort = f.sort)) }) { Text("조건 지우기") }
+            if (f.count > 0) TextButton(onClick = { onChange(ActFilter(sort = f.sort, interns = f.interns)) }) { Text("조건 지우기") }
             Spacer(Modifier.height(4.dp))
         }
     }

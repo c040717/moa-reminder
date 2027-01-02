@@ -35,7 +35,14 @@ const ORIGINS = [
 ];
 // 대외활동 공고 풀 (Apps Script 웹 앱, 공개 읽기 전용 — web/config.js와 같은 주소)
 const ACTS_URL = "https://script.google.com/macros/s/AKfycbwIL1_a5U0pL1Q9yl7x5aosZ0wmIIuT3P5MW_7rXsiB6Hc7unj5RFpud2_n7tkEDne1tg/exec";
-const ACT_FIELDS = ["마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌", "기타 활동"];
+const ACT_FIELDS = ["마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌", "기타 활동", "인턴 제외", "인턴만"];
+/** 이 사람이 고른 관심 분야(f)에 맞는 공고인지. "인턴 제외"·"인턴만"은 분야가 아니라 조건이다 (앱 2.21부터). */
+const wantsAct = (f: string[], itemFields: string[]) => {
+  const intern = itemFields.includes("인턴"), only = f.includes("인턴만");
+  if ((intern && f.includes("인턴 제외")) || (!intern && only)) return false;
+  const mine = f.filter((x) => x !== "인턴 제외" && x !== "인턴만");
+  return mine.length ? itemFields.some((x) => mine.includes(x)) : only;
+};
 const JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
 );
@@ -305,7 +312,7 @@ async function newActs() {
   const { data: people } = await db.from("moa_interests").select("uid,fields").in("uid", uids);
   let sent = 0;
   for (const p of people ?? []) {
-    const mine = fresh.filter((it) => (it.fields ?? []).some((f: string) => (p.fields ?? []).includes(f)));
+    const mine = fresh.filter((it) => wantsAct(p.fields ?? [], it.fields ?? []));
     if (!mine.length) continue;
     sent += await sendTo([p.uid], {
       title: `관심 분야 새 공고 ${mine.length}건`,

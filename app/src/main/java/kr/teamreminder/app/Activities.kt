@@ -33,7 +33,9 @@ data class Act(
     val intern: String = "",
     val views: Int = 0,
     val scraps: Int = 0,
-)
+) {
+    val isIntern: Boolean get() = Acts.INTERN_FIELD in fields
+}
 
 /** 대외활동 탭의 상세 조건과 정렬. 이 폰에만 저장한다. */
 data class ActFilter(
@@ -41,11 +43,31 @@ data class ActFilter(
     val intern: Set<String> = emptySet(),
     val noLocal: Boolean = false,
     val sort: Int = 0,
+    /** 인턴 보기: [Acts.INTERN_MODES]의 순서. 아직 고른 적이 없으면 null. */
+    val interns: Int? = null,
 ) {
-    val count: Int get() = kinds.size + intern.size + if (noLocal) 1 else 0
+    val hideIntern: Boolean get() = interns == 1
+    val onlyIntern: Boolean get() = interns == 2
+    val count: Int get() = kinds.size + (if (hideIntern) 0 else intern.size) + if (noLocal) 1 else 0
+    /** 상세 조건이나 인턴 보기로 무언가를 걸러 보는 중인지. */
+    val active: Boolean get() = count > 0 || hideIntern || onlyIntern
+
+    private fun internOk(a: Act) = !(hideIntern && a.isIntern) && !(onlyIntern && !a.isIntern)
+
+    /** 탭과 새 공고 알림이 같이 쓰는 분야 조건. 분야를 안 골랐으면 전부. */
+    fun inFields(a: Act, mine: Collection<String>): Boolean = (mine.isEmpty() || a.fields.any { it in mine }) && internOk(a)
+
+    /** 예전에 '인턴' 분야만 골라 둔 사람은 '인턴만'으로 이어 준다. */
+    fun orLegacy(saved: Collection<String>): ActFilter =
+        if (interns == null && Acts.INTERN_FIELD in saved && Acts.fieldsOf(saved).isEmpty()) copy(interns = 2) else this
+
+    /** 웹 알림 서버에 보낼 관심 분야. 인턴 제외·인턴만도 같이 보내 탭에서 안 보이는 공고가 알림으로 오지 않게 한다. */
+    fun forPush(saved: Collection<String>): List<String> = orLegacy(saved).let { f ->
+        Acts.fieldsOf(saved) + listOfNotNull("인턴 제외".takeIf { f.hideIntern }, "인턴만".takeIf { f.onlyIntern })
+    }
 
     fun matches(a: Act): Boolean =
-        (kinds.isEmpty() || a.kind in kinds) && !(noLocal && a.local) && (intern.isEmpty() || intern.any { it in a.intern })
+        (kinds.isEmpty() || a.kind in kinds) && !(noLocal && a.local) && (hideIntern || intern.isEmpty() || intern.any { it in a.intern })
 
     /** [list]는 마감순으로 들어온다. */
     fun sorted(list: List<Act>): List<Act> = when (sort) {
@@ -56,7 +78,7 @@ data class ActFilter(
     }
 
     fun save(ctx: Context) = prefs(ctx).edit().putStringSet("kinds", kinds).putStringSet("intern", intern)
-        .putBoolean("noLocal", noLocal).putInt("sort", sort).apply()
+        .putBoolean("noLocal", noLocal).putInt("sort", sort).putInt("interns", interns ?: -1).apply()
 
     companion object {
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("acts_filter", Context.MODE_PRIVATE)
@@ -66,6 +88,7 @@ data class ActFilter(
                 p.getStringSet("intern", null).orEmpty().filter { it in Acts.INTERN }.toSet(),
                 p.getBoolean("noLocal", false),
                 p.getInt("sort", 0).coerceIn(0, Acts.SORTS.lastIndex),
+                p.getInt("interns", -1).takeIf { it in Acts.INTERN_MODES.indices },
             )
         }
     }
@@ -73,7 +96,13 @@ data class ActFilter(
 
 object Acts {
     /** 앱의 관심 분야 칩. 시트의 '분야' 열·Apps Script FIELDS와 같은 이름이어야 한다. */
-    val FIELDS = listOf("마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "인턴", "봉사·사회공헌", "기타 활동")
+    val FIELDS = listOf("마케팅·콘텐츠", "금융·경제", "해커톤·개발", "디자인", "기자단·에디터", "공모전", "봉사·사회공헌", "기타 활동")
+
+    /** 인턴은 관심 분야가 아니라 따로 고른다. 공고의 분야에는 "인턴"과 직무 분야가 같이 들어 있다. */
+    const val INTERN_FIELD = "인턴"
+    val INTERN_MODES = listOf("인턴 포함", "인턴 제외", "인턴만")
+    /** 저장된 관심 분야에서 지금 쓰는 것만 (예전의 '인턴'은 뺀다). */
+    fun fieldsOf(saved: Collection<String>): List<String> = saved.filter { it in FIELDS }
 
     const val UNKNOWN = "유형 모름"
     /** 기관 유형. 서버(acts 함수)의 KINDS와 같은 이름이어야 한다. */
