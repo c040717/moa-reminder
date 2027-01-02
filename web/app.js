@@ -9,6 +9,7 @@ import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, orderBy,
   limitToLast, onSnapshot, getDocs, serverTimestamp, deleteField, limit, arrayUnion, arrayRemove,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { REPEATS, routinesOn, overnight, repeatLabel, toRoutine, routineError } from "./routine.js";
 import { firebaseConfig, supabase, kakao, naver, activities, adsense } from "./config.js";
 
 const fb = initializeApp(firebaseConfig);
@@ -97,12 +98,19 @@ const S = {
   showTrash: false, signUp: false, busy: false, error: null, refreshing: false,
   dialog: null,             // null | team | addCat | purge
   draft: null,              // 등록 폼 입력값
+  routines: [], routinesLive: false, // 내 고정 일정 (알바·수업처럼 반복)
+  addKind: "task",          // 일정 추가 창에서 고른 것: task | routine
+  routineId: null, rd: null, // 고치는 중인 고정 일정과 입력값
+  friends: [], calWho: null, // 친구·신청 목록, 달력에서 보고 있는 친구 uid (null이면 나)
+  friendView: null,          // 그 친구의 일정 { tasks, routines } (undefined: 아직 안 올림)
   unsub: [],
 };
 
 // ───────────── 날짜 도우미 ─────────────
 function today() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
 function dayOf(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
+const dayKey = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayMs = (key) => new Date(key + "T00:00").getTime();
 function monthOf(ms) { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const fmtDay = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]})`; };
@@ -179,6 +187,7 @@ function toTask(d, uid, teamId) {
     id: d.id, title: x.title || "", dueAt: x.dueAt ?? NO_DUE, done: myDone != null, doneAt: myDone ?? null,
     category: x.category || "etc", cat, place: x.place || "", todo: x.todo || "", submitTo: x.submitTo || "", memo: x.memo || "",
     deletedAt: x.deletedAt ?? null, createdBy: x.createdBy || "", shared: x.shared === true, teamId,
+    friendHide: x.friendHide === true,
     doneUids: Object.keys(doneBy),
   };
 }
@@ -426,6 +435,7 @@ function mergeTasks() {
   const shown = new Set(shownIds());
   for (const k of Object.keys(S.tasksByTeam)) if (!shown.has(k)) delete S.tasksByTeam[k];
   S.tasks = visible([...Object.values(S.tasksByTeam).flat(), ...(S.user ? lmsTasks() : [])]);
+  publishSoon();
   render();
 }
 async function fetchTeam(tid, uid) {
@@ -437,16 +447,19 @@ async function fetchTeam(tid, uid) {
   return [...new Map(all.map((t) => [t.id, t])).values()];
 }
 let taskUnsub = [];
+const teamLive = new Set();
 function listenTasks() {
-  taskUnsub.forEach((u) => u()); taskUnsub = [];
+  taskUnsub.forEach((u) => u()); taskUnsub = []; teamLive.clear();
   const uid = S.user.uid;
   for (const tid of shownIds()) {
     let shared = null, mine = null;
+    // 친구에게 올릴 내 일정은 서버에서 확인한 것만 쓴다 (인터넷이 끊겨 빈 목록이 온 것을 올리지 않게)
+    const live = (s) => { if (!s.metadata.fromCache && !teamLive.has(tid)) { teamLive.add(tid); publishSoon(); } };
     const emit = () => { if (shared && mine) onTasks(tid, [...new Map([...shared, ...mine].map((t) => [t.id, t])).values()]); };
     taskUnsub.push(onSnapshot(query(tasksCol(tid), where("shared", "==", true)),
       (s) => { shared = s.docs.map((d) => toTask(d, uid, tid)).filter(Boolean); emit(); }, listenFailed));
-    taskUnsub.push(onSnapshot(query(tasksCol(tid), where("createdBy", "==", uid)),
-      (s) => { mine = s.docs.map((d) => toTask(d, uid, tid)).filter(Boolean); emit(); }, listenFailed));
+    taskUnsub.push(onSnapshot(query(tasksCol(tid), where("createdBy", "==", uid)), { includeMetadataChanges: true },
+      (s) => { live(s); if (mine && !s.docChanges().length) return; mine = s.docs.map((d) => toTask(d, uid, tid)).filter(Boolean); emit(); }, listenFailed));
   }
   mergeTasks();
 }
@@ -482,6 +495,131 @@ function purge(t) {
   if (t.fromLms) return lmsMark(t.id, { purged: true });
   deleteDoc(taskRef(t)).catch((e) => toast(message(e)));
   pushFn({ action: "cancel", teamId: t.teamId, taskId: t.id });
+}
+
+// ───────────── 고정 일정 (나만 쓰는 반복 일정) ─────────────
+const routinesCol = () => collection(db, "users", S.user.uid, "routines");
+let mineUnsub = [];
+function stopMine() {
+  mineUnsub.forEach((u) => u()); mineUnsub = [];
+  if (viewUnsub) { viewUnsub(); viewUnsub = null; }
+  clearTimeout(pubTimer); pubSent = "";
+  S.myCode = ""; S.routines = []; S.routinesLive = false; S.friends = []; S.calWho = null; S.friendView = null;
+}
+/** 내 고정 일정과 친구 목록을 실시간으로 받는다 */
+function listenMine() {
+  stopMine();
+  const uid = S.user.uid;
+  mineUnsub.push(onSnapshot(routinesCol(), { includeMetadataChanges: true }, (s) => {
+    if (!s.metadata.fromCache) S.routinesLive = true;
+    S.routines = s.docs.map((d) => toRoutine(d.data(), d.id)).filter(Boolean);
+    publishSoon(); render();
+  }, listenFailed));
+  mineUnsub.push(onSnapshot(query(collection(db, "friends"), where("uids", "array-contains", uid)), (s) => {
+    S.friends = s.docs.map((d) => toFriend(d, uid)).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    if (S.calWho && !isFriend(S.calWho)) watchFriend(null);
+    publishSoon(); render();
+  }, listenFailed));
+}
+function openRoutine(x) {
+  const from = S.tab === "calendar" ? S.calDay : today();
+  S.rd = x ? { ...x, days: [...x.days], skips: [...x.skips] }
+    : { id: "", title: "", place: "", memo: "", repeat: "week", days: [new Date(from).getDay()], from: dayKey(from), until: "", start: "09:00", end: "18:00", skips: [], friendHide: false };
+}
+async function saveRoutine() {
+  const d = S.rd, err = routineError(d);
+  if (err) { toast(err); return; }
+  const { id, ...x } = d;
+  const data = { ...x, title: x.title.trim(), place: x.place.trim(), memo: x.memo.trim(), days: x.repeat === "week" || x.repeat === "week2" ? [...x.days].sort() : [] };
+  try {
+    await setDoc(id ? doc(routinesCol(), id) : doc(routinesCol()), data);
+    toast(id ? "저장했어요" : "고정 일정으로 등록했어요");
+    closeForms(); render();
+  } catch (e) { toast(message(e)); }
+}
+function closeForms() { S.overlay = null; S.editingId = null; S.draft = null; S.aiItems = null; S.routineId = null; S.rd = null; S.addKind = "task"; }
+
+// ───────────── 친구 (서로 일정 보기) ─────────────
+// friends/{두 uid} = 신청·친구 관계, friendCodes/{코드} = 사람, friendViews/{uid} = 친구에게 보이는 내 일정 요약.
+// 일정 원본은 친구가 못 읽는다. 내 기기가 제목·시간·장소·분류만 골라 요약으로 올린다 ('친구에게 보이기'를 끈 것과 메모는 빼고).
+const pairId = (a, b) => [a, b].sort().join("_");
+const friendRef = (uid) => doc(db, "friends", pairId(S.user.uid, uid));
+const isFriend = (uid) => S.friends.some((f) => f.uid === uid && f.ok);
+const friendAsks = () => S.friends.filter((f) => !f.ok && !f.byMe);
+function toFriend(d, me) {
+  const x = d.data(), uid = (x.uids || []).find((u) => u !== me);
+  return uid ? { uid, name: String(x.names?.[uid] || "").slice(0, 20), ok: x.status === "ok", byMe: x.from === me } : null;
+}
+/** 내 친구 코드. 처음이면 만든다 (다른 사람과 겹치면 다시) */
+async function myFriendCode() {
+  const ref = (c) => doc(db, "friendCodes", c), me = doc(db, "users", S.user.uid);
+  const old = (await getDoc(me)).data()?.friendCode;
+  if (old) { const s = await getDoc(ref(old)); if (s.exists() && s.data().uid === S.user.uid) return old; }
+  for (let i = 0; i < 4; i++) {
+    const c = newCode();
+    if ((await getDoc(ref(c))).exists()) continue;
+    await updateDoc(me, { friendCode: c });
+    await setDoc(ref(c), { uid: S.user.uid });
+    return c;
+  }
+  throw userError("친구 코드를 만들지 못했어요. 다시 시도해 주세요.");
+}
+async function askFriend(raw) {
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) throw userError("친구 코드 6자리를 입력해 주세요.");
+  const s = await getDoc(doc(db, "friendCodes", code));
+  if (!s.exists()) throw userError("친구 코드에 맞는 사람이 없어요. 그룹 초대 코드가 아닌지 확인해 주세요.");
+  const uid = s.data().uid, me = S.user.uid;
+  if (uid === me) throw userError("내 친구 코드예요. 친구에게 받은 코드를 넣어 주세요.");
+  const f = S.friends.find((x) => x.uid === uid);
+  if (f?.ok) throw userError("이미 친구예요.");
+  if (f?.byMe) throw userError("이미 신청했어요. 친구가 수락하면 일정이 보여요.");
+  if (f) { await acceptFriend(uid); return "서로 신청해서 바로 친구가 됐어요"; }
+  await setDoc(friendRef(uid), { uids: [me, uid].sort(), from: me, code, names: { [me]: myName() }, status: "wait", at: Date.now() });
+  return "친구 신청을 보냈어요";
+}
+const acceptFriend = (uid) => updateDoc(friendRef(uid), { status: "ok", [`names.${S.user.uid}`]: myName() });
+async function dropFriend(uid) {
+  await deleteDoc(friendRef(uid));
+  // 보여 줄 사람이 더 없으면 올려 둔 요약도 지운다
+  if (!S.friends.some((f) => f.uid !== uid && (f.ok || f.byMe))) { pubSent = ""; await deleteDoc(doc(db, "friendViews", S.user.uid)).catch(() => {}); }
+}
+/** 친구에게 보이는 것: 남은 내 개인 일정과 고정 일정. 팀 공지(그룹 사람들 것)와 LMS 항목(기기에만 있음)은 넣지 않는다 */
+function myView() {
+  const since = today() - 31 * DAY, until = dayKey(since);
+  return {
+    tasks: S.tasks.filter((t) => isActive(t) && !t.fromLms && !t.shared && !t.friendHide && t.createdBy === S.user.uid && t.dueAt >= since).slice(0, 300)
+      .map((t) => ({ title: t.title.slice(0, 80), dueAt: hasDue(t) ? t.dueAt : null, cat: t.cat.label.slice(0, 20), place: t.place.slice(0, 80) })),
+    routines: S.routines.filter((x) => !x.friendHide && (!x.until || x.until >= until)).slice(0, 50)
+      .map(({ title, place, repeat, days, from, until: end, start, end: to, skips }) => ({ title, place, repeat, days, from, until: end, start, end: to, skips: skips.filter((d) => d >= until) })),
+  };
+}
+let pubTimer = 0, pubSent = "", viewUnsub = null;
+/** 내 일정이 바뀌면 잠깐 모았다가 요약을 올린다 (친구가 있거나 내가 신청했을 때만) */
+function publishSoon() {
+  clearTimeout(pubTimer);
+  pubTimer = setTimeout(async () => {
+    if (!S.user || S.view !== "main" || !S.routinesLive || !shownIds().every((id) => teamLive.has(id) && S.tasksByTeam[id])) return;
+    if (!S.friends.some((f) => f.ok || f.byMe)) return;
+    const v = myView(), key = JSON.stringify(v);
+    if (key === pubSent) return;
+    pubSent = key;
+    try { await setDoc(doc(db, "friendViews", S.user.uid), { ...v, at: Date.now() }); } catch (e) { pubSent = ""; console.warn("friend view", e); }
+  }, 800);
+}
+/** 달력에서 볼 사람을 바꾼다 (null이면 나) */
+function watchFriend(uid) {
+  if (viewUnsub) { viewUnsub(); viewUnsub = null; }
+  S.calWho = uid; S.friendView = null;
+  if (uid) viewUnsub = onSnapshot(doc(db, "friendViews", uid), (s) => {
+    const x = s.data(), str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    S.friendView = x ? {
+      tasks: (Array.isArray(x.tasks) ? x.tasks : []).filter((t) => t && str(t.title, 80) && (t.dueAt === null || Number.isFinite(t.dueAt)))
+        .map((t) => ({ title: str(t.title, 80), dueAt: t.dueAt ?? NO_DUE, sub: [str(t.cat, 20), str(t.place, 80)].filter(Boolean).join(" · ") })).sort((a, b) => a.dueAt - b.dueAt),
+      routines: (Array.isArray(x.routines) ? x.routines : []).map((r) => toRoutine(r)).filter(Boolean),
+    } : undefined;
+    render();
+  }, listenFailed);
 }
 
 // ───────────── 채팅 (그룹마다 따로) ─────────────
@@ -775,6 +913,7 @@ async function startSession(user) {
   taskUnsub.forEach((u) => u()); taskUnsub = [];
   if (chatUnsub) { chatUnsub(); chatUnsub = null; }
   memberUnsub.forEach((u) => u()); memberUnsub = []; S.members = {};
+  stopMine(); closeForms();
   S.user = user; S.tasksByTeam = {}; S.tasks = []; S.messages = [];
   if (!user) { S.view = "landing"; S.profile = S.team = null; S.teams = []; render(); return; }
   showApp(); // 로그인돼 있으면 소개 화면을 건너뛰고 바로 앱
@@ -788,7 +927,7 @@ async function startSession(user) {
     // 알림을 눌러 들어왔으면 그 탭을 연다 (?tab=chat)
     const want = new URLSearchParams(location.search).get("tab");
     if (want === "chat" || want === "list" || want === "calendar" || want === "acts") S.tab = want;
-    listenTasks(); listenChat(); listenMembers();
+    listenTasks(); listenChat(); listenMembers(); listenMine();
     syncInterests();
     render();
     // LMS를 연결해 두었으면 30분 넘게 지났을 때 열 때마다 새로 가져온다
@@ -803,6 +942,7 @@ async function rename(name) {
   if (n.length > 20) throw userError("이름은 20자 이내로 정해 주세요.");
   await updateDoc(doc(db, "users", S.user.uid), { name: n });
   S.profile.name = n;
+  for (const f of S.friends) updateDoc(friendRef(f.uid), { [`names.${S.user.uid}`]: n }).catch(() => {});
 }
 // 그룹 만들기·참여: 이미 다른 그룹에 있어도 하나 더 늘어난다. 새 그룹이 "지금 그룹"이 되고 내 리마인더에 반영된다
 // 그룹을 만들거나 들어갈 때 적은 직책을 그 그룹 멤버 정보로 남긴다. 그룹엔 이미 들어갔으니 실패해도 막지 않는다
@@ -876,6 +1016,11 @@ async function deleteAccount() {
     }
     await deleteDoc(doc(db, "teams", t.id, "members", uid)).catch(() => {});
   }
+  for (const d of (await getDocs(routinesCol())).docs) await deleteDoc(d.ref);
+  for (const d of (await getDocs(query(collection(db, "friends"), where("uids", "array-contains", uid)))).docs) await deleteDoc(d.ref);
+  await deleteDoc(doc(db, "friendViews", uid)).catch(() => {});
+  const fc = (await getDoc(doc(db, "users", uid))).data()?.friendCode;
+  if (fc) await deleteDoc(doc(db, "friendCodes", fc)).catch(() => {});
   await disablePush().catch(() => {});
   await lmsDisconnect();
   await aiFn({ action: "revoke-all" }).catch((e) => console.warn("ai revoke", e)); // 실패해도 회원 정보가 없으면 서버가 읽지 못하게 막는다
@@ -1028,10 +1173,11 @@ function TeamSetup() {
 function Main() {
   const editing = S.editingId ? S.tasks.find((t) => t.id === S.editingId) : null;
   if (S.editingId && !editing) S.editingId = null;
+  const routine = !editing && S.routineId && S.rd;
   // 일정 추가는 화면 위로 올라오는 바텀 시트라, 뒤 화면과 탭 바는 그대로 둔다
   const sheet = !editing && S.overlay === "add";
-  const onMain = !editing && (!S.overlay || sheet);
-  const title = editing ? "일정 상세" : S.overlay === "archive" ? "보관함" : S.overlay === "drawer" ? "채팅방 서랍"
+  const onMain = !editing && !routine && (!S.overlay || sheet);
+  const title = routine ? "고정 일정" : editing ? "일정 상세" : S.overlay === "archive" ? "보관함" : S.overlay === "drawer" ? "채팅방 서랍"
     : S.overlay === "groups" || S.tab === "groups" ? "그룹" : S.tab === "list" ? "내 일정" : S.tab === "chat" ? "채팅"
     : S.tab === "acts" ? "대외활동" : "달력";
   const archiveCount = S.tasks.filter((t) => !isActive(t)).length;
@@ -1048,7 +1194,8 @@ function Main() {
     // 덮어 띄운 화면: 왼쪽 위 뒤로 가기 + 제목
     : `<header class="header sub"><button class="back-btn" data-act="close" aria-label="뒤로">${icon("back", "currentColor")}</button><h1>${title}</h1></header>`;
   let body;
-  if (editing) body = Form(editing);
+  if (routine) body = RoutineForm();
+  else if (editing) body = Form(editing);
   else if (S.overlay === "archive") body = Archive();
   else if (S.overlay === "drawer") body = Drawer();
   else if (S.overlay === "groups" || S.tab === "groups") body = Groups(onMain);
@@ -1056,7 +1203,7 @@ function Main() {
   else if (S.tab === "chat") body = Chat();
   else if (S.tab === "acts") body = Activities();
   else body = Calendar();
-  const fab = onMain && (S.tab === "list" || S.tab === "calendar")
+  const fab = onMain && (S.tab === "list" || (S.tab === "calendar" && !S.calWho))
     ? `<button class="fab" data-act="add">${icon("plus", "currentColor")}일정 추가</button>` : "";
   const bar = onMain ? `<nav class="tabbar">
     ${tabBtn("list", "홈", "home")}${tabBtn("calendar", "달력", "calendar")}${tabBtn("acts", "대외활동", "activity")}${tabBtn("chat", "채팅", "chat")}${tabBtn("groups", "그룹", "list")}</nav>` : "";
@@ -1065,10 +1212,11 @@ function Main() {
   S.sheetOpen = sheet;
   const sheetHtml = sheet ? `<div class="sheet-scrim" data-act="close"></div>
     <div class="sheet ${firstOpen ? "anim" : ""}" role="dialog" aria-label="새 일정"><i class="handle"></i>
-      <div class="sheet-head"><h2>새 일정</h2>${S.aiItems ? "" : AiButton()}</div>${S.aiItems ? AiPicker() : Form(null)}</div>` : "";
+      <div class="sheet-head"><h2>새 일정</h2>${S.aiItems || S.addKind === "routine" ? "" : AiButton()}</div>${S.aiItems ? AiPicker()
+        : `<div class="kind segctl"><button class="${S.addKind === "task" ? "on" : ""}" data-act="add-kind" data-v="task">할 일·마감</button><button class="${S.addKind === "routine" ? "on" : ""}" data-act="add-kind" data-v="routine">고정 일정</button></div>${S.addKind === "routine" ? RoutineForm() : Form(null)}`}</div>` : "";
   return header + body + fab + bar + sheetHtml;
 }
-const tabBtn = (k, label, ic) => `<button class="tab ${S.tab === k ? "on" : ""}" data-act="tab" data-v="${k}">${icon(ic)}${label}</button>`;
+const tabBtn = (k, label, ic) => `<button class="tab ${S.tab === k ? "on" : ""}" data-act="tab" data-v="${k}">${icon(ic)}${label}${k === "groups" && friendAsks().length ? `<i class="tab-dot" aria-label="친구 신청 ${friendAsks().length}개"></i>` : ""}</button>`;
 
 function TaskRow(t, inner = false) {
   const now = Date.now();
@@ -1292,29 +1440,32 @@ function List() {
     if (!byDay.has(d)) byDay.set(d, []);
     byDay.get(d).push(t);
   }
-  const days = day != null ? [day] : [...byDay.keys()].sort((a, b) => a - b);
-  const groups = days.filter((d) => byDay.has(d)).map((d) => [d, byDay.get(d)]);
-  const weekCount = [...byDay.values()].reduce((n, l) => n + l.length, 0);
+  // 고정 일정은 할 일 개수에는 넣지 않고, 그날 박스에 시간 순서대로 함께 보여 준다
+  const strip = Array.from({ length: 7 }, (_, i) => dayOf(t0 + i * DAY + 3600000));
+  const fixed = new Map(strip.map((d) => [d, routinesOn(S.routines, dayKey(d))]));
+  const has = (d) => byDay.has(d) || fixed.get(d)?.length;
+  const groups = (day != null ? [day] : strip).filter(has).map((d) => [d, byDay.get(d) || []]);
   const todayDue = (byDay.get(t0) || []).filter((t) => dayOf(t.dueAt) === t0).length;
   const tomorrow = (byDay.get(t0 + DAY) || []).length;
   const recentDone = S.tasks.filter((t) => t.done && t.deletedAt == null).length;
-  const strip = Array.from({ length: 7 }, (_, i) => t0 + i * DAY);
   const shownCount = groups.reduce((n, [, l]) => n + l.length, 0);
   const weekRest = [...byDay.entries()].filter(([d]) => d > t0 + DAY).reduce((n, [, l]) => n + l.length, 0);
   const name = S.profile?.name ? `${esc(S.profile.name)}님, ` : "";
   // 오늘·내일 박스 다음에 "이번 주" 제목 (일주일 전체를 볼 때만)
   const near = groups.filter(([d]) => d <= t0 + DAY), later = groups.filter(([d]) => d > t0 + DAY);
+  const laterCount = later.reduce((n, [d, l]) => n + l.length + fixed.get(d).length, 0);
+  const box = ([d, list]) => DayBox(d, dayRows(d, list, fixed.get(d), true), true);
   return `<section class="content">
     <div class="greet"><div class="txt"><h2>${name}${day == null ? "이번 주에" : `${fmtDay(day)}에`}<br>할 일이 ${shownCount}개 있어요</h2>
         <p><b>오늘 ${todayDue}</b> · 내일 ${tomorrow} · 이번 주 ${weekRest}</p></div>
       <img class="moa" src="moa.png" alt="모아"></div>
     <div class="week"><div class="days">${strip.map((d, i) => `<div class="wd ${i === 0 ? "today" : new Date(d).getDay() === 0 ? "sun" : ""}">${i === 0 ? "오늘" : WD[new Date(d).getDay()]}</div>`).join("")}
-      ${strip.map((d) => { const n = (byDay.get(d) || []).length; return `<button class="day ${d === (day ?? t0) ? "on" : ""} ${new Date(d).getDay() === 0 ? "sun" : ""}" data-act="list-day" data-v="${d === day ? "" : d}">${new Date(d).getDate()}<span class="dots">${"<i></i>".repeat(Math.min(n, 3))}</span></button>`; }).join("")}</div>
+      ${strip.map((d) => { const n = (byDay.get(d) || []).length; return `<button class="day ${d === (day ?? t0) ? "on" : ""} ${new Date(d).getDay() === 0 ? "sun" : ""}" data-act="list-day" data-v="${d === day ? "" : d}">${new Date(d).getDate()}<span class="dots">${fixed.get(d).length ? `<i class="bar"></i>` : ""}${"<i></i>".repeat(Math.min(n, 3))}</span></button>`; }).join("")}</div>
       ${day != null ? `<div class="center"><button class="link" data-act="list-day" data-v="">일주일 전체 보기</button></div>` : ""}</div>
     ${groups.length === 0 ? `<p class="empty">${day != null ? "이 날은 남은 일정이 없어요." : "일주일 안에 남은 일정이 없어요.<br>이후 일정은 달력에서 볼 수 있어요."}</p>` : ""}
-    ${near.map(([d, list]) => DayBox(d, list, true)).join("")}
-    ${day == null && later.length ? `<div class="week-head">이번 주 <b>${weekRest}</b></div>` : ""}
-    ${later.map(([d, list]) => DayBox(d, list, true)).join("")}
+    ${near.map(box).join("")}
+    ${day == null && later.length ? `<div class="week-head">이번 주 <b>${laterCount}</b></div>` : ""}
+    ${later.map(box).join("")}
     ${day == null && noDue.length ? `<div class="week-head">마감 없는 일정 <b>${noDue.length}</b></div>
       <div class="dbox boxed"><div class="rows">${noDue.map((t) => TaskLine(t, null)).join("")}</div></div>` : ""}
   </section>`;
@@ -1330,11 +1481,25 @@ function TaskLine(t, d) {
       ${d == null ? "" : `<span class="when ${hot}">${dayOf(t.dueAt) === d ? fmtTime(t.dueAt) : `${new Date(t.dueAt).getMonth() + 1}/${new Date(t.dueAt).getDate()} 지남`}</span>`}</div>`;
 }
 
-/** 하루치 일정 (v5). boxed면 날짜마다 박스(홈), 아니면 줄만(달력). 왼쪽 큰 날짜 · 오른쪽 일정들. */
-function DayBox(d, list, boxed) {
+/** 고정 일정 한 줄. 마감이 아니라서 완료 체크가 없다. 홈에서는 시작·끝 시간을 두 줄로, 달력에서는 한 줄로 보여 준다. */
+function RoutineLine(x, d, home, mine = true) {
+  const end = dayMs(dayKey(d)) + (overnight(x) ? DAY : 0) + (Number(x.end.slice(0, 2)) * 60 + Number(x.end.slice(3))) * 60000;
+  const time = home ? `<span class="when span"><b>${x.start}</b><b>${x.end}</b></span>` : `<span class="when">${x.start}~${x.end}</span>`;
+  return `<div class="trow rrow ${end < Date.now() ? "past" : ""}" ${mine ? `data-act="r-open" data-rid="${esc(x.id)}" data-day="${dayKey(d)}"` : ""}>
+      <i class="rmark"></i>
+      <div class="info"><div class="t"><span>${esc(x.title)}</span></div><div class="s">${esc([repeatLabel(x), x.place].filter(Boolean).join(" · "))}</div></div>${time}</div>`;
+}
+/** 그날 일정 줄들: 지난 마감 → 시간 순 (고정 일정은 시작 시간, 할 일은 마감 시간) */
+function dayRows(d, tasks, routines, home) {
+  return [...tasks.map((t) => [dayOf(t.dueAt) < d ? 0 : t.dueAt, TaskLine(t, d)]),
+    ...routines.map((x) => [new Date(`${dayKey(d)}T${x.start}`).getTime(), RoutineLine(x, d, home)])]
+    .sort((a, b) => a[0] - b[0]).map(([, html]) => html).join("");
+}
+
+/** 하루치 일정 (v5). rows는 일정 줄들의 HTML. boxed면 날짜마다 박스(홈), 아니면 줄만(달력). 왼쪽 큰 날짜 · 오른쪽 일정들. */
+function DayBox(d, rows, boxed) {
   const t0 = today(), isT = d === t0, dd = new Date(d);
   const lbl = isT ? "오늘" : d === t0 + DAY ? "내일" : "";
-  const rows = list.map((t) => TaskLine(t, d)).join("");
   return `<div class="dbox ${boxed ? "boxed" : ""} ${isT ? "today" : ""}"><div class="dcol"><div><b>${dd.getDate()}</b><span>${WD[dd.getDay()]}</span></div>${lbl ? `<div class="lbl">${lbl}</div>` : ""}</div>
     <div class="rows">${rows}</div></div>`;
 }
@@ -1346,23 +1511,39 @@ function Calendar() {
   const len = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
   const weeks = Math.ceil((offset + len) / 7);
   const start = first.getTime() - offset * DAY;
-  const active = S.tasks.filter(isActive);
+  const who = S.calWho ? S.friends.find((f) => f.uid === S.calWho) : null;
+  const active = who ? S.friendView?.tasks || [] : S.tasks.filter(isActive);
+  const routines = who ? S.friendView?.routines || [] : S.routines;
   const count = (d) => active.filter((t) => dayOf(t.dueAt) === d).length;
   const cells = [];
   for (let i = 0; i < weeks * 7; i++) {
     const d = dayOf(start + i * DAY + 3600000);
     const dd = new Date(d), inM = dd.getMonth() === m.getMonth();
-    cells.push(`<button class="day ${d === S.calDay ? "on" : d === t0 ? "sel" : ""} ${!inM ? "out" : dd.getDay() === 0 ? "sun" : ""}" data-act="cal-day" data-v="${d}">${dd.getDate()}<span class="dots">${"<i></i>".repeat(Math.min(count(d), 3))}</span></button>`);
+    // 고정 일정이 있으면 날짜 밑에 시작 시간을 적는다 (여러 개면 +개수)
+    const fx = routinesOn(routines, dayKey(d));
+    const time = routines.length ? `<span class="ctime">${fx.length ? fx[0].start : ""}${fx.length > 1 ? `<em>+${fx.length - 1}</em>` : ""}</span>` : "";
+    cells.push(`<button class="day ${d === S.calDay ? "on" : d === t0 ? "sel" : ""} ${!inM ? "out" : dd.getDay() === 0 ? "sun" : ""}" data-act="cal-day" data-v="${d}">${dd.getDate()}${time}<span class="dots">${"<i></i>".repeat(Math.min(count(d), 3))}</span></button>`);
   }
-  const dayTasks = active.filter((t) => dayOf(t.dueAt) === S.calDay);
+  const dayTasks = active.filter((t) => dayOf(t.dueAt) === S.calDay), dayFixed = routinesOn(routines, dayKey(S.calDay));
+  const noDue = who ? active.filter((t) => !hasDue(t)) : [];
+  const rows = who ? [...dayTasks.map((t) => [t.dueAt, FriendLine(t)]), ...dayFixed.map((x) => [new Date(`${dayKey(S.calDay)}T${x.start}`).getTime(), RoutineLine(x, S.calDay, false, false)])]
+    .sort((a, b) => a[0] - b[0]).map(([, h]) => h).join("") : dayRows(S.calDay, dayTasks, dayFixed, false);
+  const pals = S.friends.filter((f) => f.ok);
+  const empty = !who ? "이 날은 남은 일정이 없어요.<br>'일정 추가'를 누르면 이 날짜로 등록할 수 있어요."
+    : S.friendView === null ? "불러오는 중…" : S.friendView ? "이 날은 보이는 일정이 없어요."
+    : `아직 ${esc(who.name)}님의 일정이 올라오지 않았어요.<br>친구가 모아를 한 번 열면 보여요.`;
   return `<section class="content">
+    ${pals.length ? `<div class="chips who"><button class="chip ${who ? "" : "on"}" data-act="cal-who" data-v="">내 일정</button>${pals.map((f) => `<button class="chip ${f.uid === S.calWho ? "on" : ""}" data-act="cal-who" data-v="${esc(f.uid)}">${esc(f.name)}</button>`).join("")}</div>` : ""}
     <div class="cal-head"><b>${m.getFullYear()}년 ${m.getMonth() + 1}월</b>
       <button class="pill lite" data-act="cal-today">오늘</button><button class="pill lite" data-act="cal-prev">‹</button><button class="pill lite" data-act="cal-next">›</button></div>
     <div class="cal"><div class="days">${["월", "화", "수", "목", "금", "토", "일"].map((w) => `<div class="wd ${w === "일" ? "sun" : ""}">${w}</div>`).join("")}${cells.join("")}</div></div>
-    <div class="sec-title"><b>${fmtDay(S.calDay)}</b><span>${S.calDay === t0 ? "오늘 · " : ""}남은 일정 ${dayTasks.length}개</span></div>
-    ${dayTasks.length ? `<div class="hr"></div>${DayBox(S.calDay, dayTasks, false)}` : `<p class="empty">이 날은 남은 일정이 없어요.<br>'일정 추가'를 누르면 이 날짜로 등록할 수 있어요.</p>`}
+    <div class="sec-title"><b>${fmtDay(S.calDay)}</b><span>${S.calDay === t0 ? "오늘 · " : ""}${dayFixed.length ? `고정 ${dayFixed.length}개 · ` : ""}${who ? "할 일" : "남은 일정"} ${dayTasks.length}개</span></div>
+    ${rows ? `<div class="hr"></div>${DayBox(S.calDay, rows, false)}` : `<p class="empty">${empty}</p>`}
+    ${noDue.length ? `<div class="week-head">마감 없는 일정 <b>${noDue.length}</b></div><div class="dbox boxed"><div class="rows">${noDue.map(FriendLine).join("")}</div></div>` : ""}
   </section>`;
 }
+/** 친구의 일정 한 줄 (보기만) */
+const FriendLine = (t) => `<div class="trow"><i class="rmark dot"></i><div class="info"><div class="t"><span>${esc(t.title)}</span></div><div class="s">${esc(t.sub)}</div></div>${hasDue(t) ? `<span class="when">${fmtTime(t.dueAt)}</span>` : ""}</div>`;
 
 function Archive() {
   const now = Date.now();
@@ -1399,6 +1580,10 @@ function Groups(asTab = false) {
           ${others.length ? `<div class="others">${others.map((m) => memberHtml(m.name, m.title)).join(" · ")}</div>` : ""}</div>
           <span class="edit">${me.title ? "수정" : "직책 정하기"}</span></div></div>`; }).join("")}
     <div class="row2 gbtns"><button class="pill arrow" data-act="gsheet" data-v="create">새 그룹 만들기</button><button class="pill arrow" data-act="gsheet" data-v="join">초대 코드로 참여</button></div>
+    <div class="list-head-row"><h2 class="list-head">친구</h2><small>서로 일정을 볼 수 있어요</small></div>
+    ${S.friends.length ? `<div class="glass set-list">${[...friendAsks(), ...S.friends.filter((f) => f.ok), ...S.friends.filter((f) => !f.ok && f.byMe)].map(FriendRow).join("")}</div>` : ""}
+    ${friendAsks().length ? `<p class="hint">수락하면 서로의 개인 일정을 볼 수 있어요. 가리고 싶은 일정은 그 일정에서 '친구에게 보이기'를 끄세요.</p>` : ""}
+    <button class="pill arrow wide" data-act="gsheet" data-v="friend">친구 추가</button>
     <h2 class="list-head">설정</h2>
     <div class="glass set-list">
       ${setRow("LMS 연결", lmsConnected() ? "연결됨" : "연결 안 함", "lms")}
@@ -1417,6 +1602,12 @@ function Groups(asTab = false) {
   </section>`;
 }
 
+function FriendRow(f) {
+  const u = esc(f.uid);
+  if (f.ok) return `<div class="set-row fr" data-act="cal-who" data-v="${u}"><span>${esc(f.name || "이름 없음")}</span><em>일정 보기</em><button class="link sub" data-act="fr-ask-drop" data-v="${u}">끊기</button></div>`;
+  return f.byMe ? `<div class="set-row fr"><span>보낸 신청</span><em>수락 기다리는 중</em><button class="link sub" data-act="fr-drop" data-v="${u}">취소</button></div>`
+    : `<div class="set-row fr"><span>${esc(f.name || "이름 없음")}<small>친구 신청</small></span><button class="link sub" data-act="fr-drop" data-v="${u}">거절</button><button class="pill filled" data-act="fr-ok" data-v="${u}">수락</button></div>`;
+}
 const CHEVRON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`;
 /** 설정 목록 한 줄: 이름 · 현재 값 · 꺾쇠 (누르면 창이 뜬다). 높이 56 */
 function setRow(label, value, sheet) {
@@ -1464,7 +1655,7 @@ function Form(t) {
       teamId: t ? t.teamId : (shown.includes(S.team?.id) ? S.team.id : shown[0] || S.team?.id),
       id: t ? t.id : "new", cat: t ? t.cat : DEFAULT_CATS[0], shared: t ? t.shared : false, title: t?.title || "",
       date: `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}`, time: `${pad(base.getHours())}:${pad(base.getMinutes())}`,
-      noDue: t ? !hasDue(t) : false,
+      noDue: t ? !hasDue(t) : false, friendHide: t?.friendHide || false,
       place: t?.place || "", todo: t?.todo || "", submitTo: t?.submitTo || "", memo: t?.memo || "",
     };
   }
@@ -1490,8 +1681,8 @@ function Form(t) {
       ${fld("f-title", "제목", d.title, "예: 팀 미팅, 3주차 강의 시청")}
       ${locked ? `<p style="font-size:12px;color:var(--sub);margin:4px 0 0">${t.fromLms ? "LMS에서 가져온 항목이라 제목·마감은 LMS에서 바뀌어요. 나만 보여요." : "팀 공지는 올린 사람과 리더만 수정할 수 있어요."}</p>` : ""}
       ${t?.fromLms ? "" : `<div><span class="field-label">누구와 볼까요</span>
-        <div class="segctl"><button class="${d.shared ? "" : "on"}" data-act="set-shared" data-v="" ${dis}>나만 보기</button><button class="${d.shared ? "on" : ""}" data-act="set-shared" data-v="1" ${dis}>${esc(teamName(d.teamId) || "팀")}에 공지</button></div>
-        <p class="hint">${d.shared ? "팀원 전체에게 보이고 알림이 가요." : "나만 보는 개인 일정이에요."}</p></div>`}
+        <div class="segctl"><button class="${d.shared ? "" : "on"}" data-act="set-shared" data-v="" ${dis}>개인 일정</button><button class="${d.shared ? "on" : ""}" data-act="set-shared" data-v="1" ${dis}>${esc(teamName(d.teamId) || "팀")}에 공지</button></div>
+        ${d.shared ? `<p class="hint">팀원 전체에게 보이고 알림이 가요.</p>` : FriendCheck(d.friendHide, "friend-hide", dis)}</div>`}
       ${t?.shared ? teamCheck(t) : ""}
       <div><div class="field-label row-label"><span>${t?.fromLms ? "마감" : "언제까지"}</span><b>${noDue ? "마감 없음" : fmtDay(new Date(d.date + "T00:00").getTime())}</b></div>
         ${locked ? "" : `<div class="days pick">${Array.from({ length: 7 }, (_, i) => { const x = new Date(today() + i * DAY + 3600000); const v = `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
@@ -1506,6 +1697,34 @@ function Form(t) {
     </div>
     ${locked ? "" : `<button class="pill filled arrow wide" style="margin-top:16px" data-act="save" ${d.title.trim() ? "" : "disabled"}>${t ? "저장하기" : "추가하기"}</button>`}
     ${!locked && t && isActive(t) ? `<div class="center" style="margin-top:6px"><button class="link danger" style="font-size:14px;padding:10px 18px" data-act="form-trash">휴지통으로 이동</button></div>` : ""}
+  </section>`;
+}
+
+/** 친구에게 보이기 (기본 켬). 끄면 나만 본다 */
+const FriendCheck = (hide, act, dis = "") => `<button type="button" class="toggle fcheck ${hide ? "" : "on"}" role="checkbox" aria-checked="${!hide}" data-act="${act}" ${dis}>
+  <i class="box">${hide ? "" : icon("check", "currentColor", 3)}</i><div><b>친구에게 보이기</b><span>${hide ? "나만 볼 수 있어요." : "추가한 친구가 제목·시간·장소를 볼 수 있어요. 메모는 안 보여요."}</span></div></button>`;
+
+/** 고정 일정 등록·고치기 */
+function RoutineForm() {
+  const d = S.rd, weekly = d.repeat === "week" || d.repeat === "week2";
+  const time = (k, label) => `<div><span class="field-label">${label}</span><button type="button" class="input time-btn" data-act="time-open" data-v="${k}" aria-label="${label} ${ampm(d[k])}, 바꾸기">${ampm(d[k])}</button></div>`;
+  const skips = d.skips.filter((x) => x >= dayKey(today())).sort();
+  return `<section class="content no-tab"><div class="glass form-card stack" style="border-radius:26px">
+      ${d.id ? "" : `<p class="hint" style="margin-top:0">알바·수업처럼 정해진 시간에 반복하는 일정이에요.</p>`}
+      <div><label class="field-label" for="r-title">제목</label><input class="input" id="r-title" data-rf="title" maxlength="80" value="${esc(d.title)}" placeholder="예: 카페 알바, 전공 수업"></div>
+      <div><span class="field-label">반복</span><div class="segctl four">${REPEATS.map(([k, l]) => `<button class="${d.repeat === k ? "on" : ""}" data-act="r-repeat" data-v="${k}">${l}</button>`).join("")}</div>
+        ${weekly ? `<div class="wdays">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<button type="button" class="${d.days.includes(i) ? "on" : ""} ${i === 0 ? "sun" : ""}" aria-pressed="${d.days.includes(i)}" data-act="r-day" data-v="${i}">${WD[i]}</button>`).join("")}</div>` : ""}
+        ${d.repeat === "week2" ? `<p class="hint">시작하는 날이 있는 주부터 2주마다 반복해요.</p>` : d.repeat === "month" ? `<p class="hint">시작하는 날과 같은 날짜에 매달 반복해요. 그 날짜가 없는 달은 마지막 날이에요.</p>` : ""}</div>
+      <div><div class="row2">${time("start", "시작 시간")}${time("end", "끝나는 시간")}</div>${overnight(d) ? `<p class="hint">다음 날 ${ampm(d.end)}에 끝나요.</p>` : ""}</div>
+      <div class="row2"><div><label class="field-label" for="r-from">시작하는 날</label><input class="input" type="date" id="r-from" data-rf="from" value="${d.from}"></div>
+        <div><label class="field-label" for="r-until">끝나는 날 (선택)</label><input class="input" type="date" id="r-until" data-rf="until" value="${d.until}"></div></div>
+      <div><label class="field-label" for="r-place">장소</label><input class="input" id="r-place" data-rf="place" maxlength="80" value="${esc(d.place)}" placeholder="예: 학교 앞 카페"></div>
+      <div><label class="field-label" for="r-memo">메모</label><textarea class="input" id="r-memo" data-rf="memo" maxlength="1000" placeholder="자유롭게 적어 두세요">${esc(d.memo)}</textarea></div>
+      ${FriendCheck(d.friendHide, "r-hide")}
+      ${skips.length ? `<div><span class="field-label">쉬는 날 (누르면 되돌려요)</span><div class="chips">${skips.map((x) => `<button class="chip" data-act="r-unskip" data-v="${x}">${fmtDay(dayMs(x))} ×</button>`).join("")}</div></div>` : ""}
+    </div>
+    <button class="pill filled arrow wide" style="margin-top:16px" data-act="r-save" ${d.title.trim() ? "" : "disabled"}>${d.id ? "저장하기" : "추가하기"}</button>
+    ${d.id ? `<div class="center" style="margin-top:6px"><button class="link danger" style="font-size:14px;padding:10px 18px" data-act="r-menu">고정 일정 삭제</button></div>` : ""}
   </section>`;
 }
 
@@ -1595,7 +1814,7 @@ function Dialog() {
   // 그룹 화면 설정 창 (Figma 10 그룹: 목록을 누르면 뜨는 창)
   if (S.dialog.startsWith("gs-")) {
     const k = S.dialog.slice(3);
-    const title = { create: "새 그룹 만들기", join: "초대 코드로 참여", lms: "내 LMS 연결", push: "이 기기 알림", theme: "화면 모드", link: "로그인 연결", info: "내 정보", ai: "AI 비서 연결" }[k] || "";
+    const title = { create: "새 그룹 만들기", join: "초대 코드로 참여", lms: "내 LMS 연결", push: "이 기기 알림", theme: "화면 모드", link: "로그인 연결", info: "내 정보", ai: "AI 비서 연결", friend: "친구 추가" }[k] || "";
     let body = "";
     if (k === "create") body = `<p class="sheet-desc">만든 사람이 리더가 돼요. 초대 코드로 팀원을 불러요.</p>
       <input class="input" id="g-new" maxlength="20" placeholder="예: 마케팅 팀플, 카페 알바">${titleInput("g-new-title")}
@@ -1603,6 +1822,10 @@ function Dialog() {
     else if (k === "join") body = `<p class="sheet-desc">팀원에게 받은 6자리 코드를 넣어 주세요.</p>
       <input class="input" id="g-code" maxlength="6" placeholder="초대 코드 6자리" style="text-transform:uppercase" autocapitalize="characters">${titleInput("g-code-title")}
       <button class="pill filled arrow wide" data-act="group-join" ${S.busy ? "disabled" : ""}>참여하기</button>`;
+    else if (k === "friend") body = `<p class="sheet-desc">친구가 되면 서로의 개인 일정과 고정 일정을 볼 수 있어요. 가리고 싶은 일정은 그 일정에서 '친구에게 보이기'를 끄세요.</p>
+      <div><span class="field-label">내 친구 코드</span><div class="mycode"><b>${esc(S.myCode || "······")}</b><button class="pill lite" data-act="fr-copy" ${S.myCode ? "" : "disabled"}>복사</button></div></div>
+      <div><label class="field-label" for="fr-code">친구에게 받은 코드</label><input class="input" id="fr-code" maxlength="6" placeholder="친구 코드 6자리" style="text-transform:uppercase" autocapitalize="characters" autocomplete="off"></div>
+      <button class="pill filled arrow wide" data-act="fr-send" ${S.busy ? "disabled" : ""}>친구 신청</button>`;
     else if (k === "lms") body = LmsCard(true);
     else if (k === "push") body = PushCard(true);
     else if (k === "ai") body = AiCard();
@@ -1722,6 +1945,23 @@ function Dialog() {
       <div class="actions"><button data-act="close-dialog">취소</button><button style="color:var(--danger)" data-act="del-yes">삭제</button></div>
     </div></div>`;
   }
+  // 고정 일정을 꾹 눌렀을 때(그날만 쉬기·삭제), 상세에서 삭제를 눌렀을 때(삭제만)
+  if (S.dialog === "r-menu") {
+    const x = S.routines.find((y) => y.id === S.rMenu?.id);
+    return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
+      <h3>${S.rMenu?.day ? esc(x?.title) : "고정 일정을 삭제할까요?"}</h3>
+      <p style="font-size:14px;line-height:21px">${S.rMenu?.day ? "이 날만 쉬거나, 반복 전체를 삭제할 수 있어요. " : `<b>${esc(x?.title)}</b><br>`}삭제하면 지난 날짜의 기록까지 사라지고 되돌릴 수 없어요.</p>
+      <div class="stack">${S.rMenu?.day ? `<button class="pill filled arrow wide" data-act="r-skip">${fmtDay(dayMs(S.rMenu.day))}만 쉬기</button>` : ""}
+        <button class="pill arrow wide" style="color:var(--danger)" data-act="r-delete">전체 삭제</button><button class="pill arrow wide" data-act="close-dialog">취소</button></div>
+    </div></div>`;
+  }
+  if (S.dialog === "fr-drop") {
+    const f = S.friends.find((y) => y.uid === S.dropId);
+    return `<div class="scrim" data-act="close-dialog"><div class="dialog" data-stop>
+      <h3>친구를 끊을까요?</h3><p style="font-size:14px;line-height:21px"><b>${esc(f?.name)}</b>님과 서로의 일정을 더 이상 볼 수 없어요. 상대에게 알림은 가지 않아요.</p>
+      <div class="actions"><button data-act="close-dialog">취소</button><button style="color:var(--danger)" data-act="fr-drop" data-v="${esc(S.dropId)}">끊기</button></div>
+    </div></div>`;
+  }
   if (S.dialog === "time") return TimeDialog();
   if (S.dialog === "purge") {
     const t = S.tasks.find((x) => x.id === S.purgeId);
@@ -1805,6 +2045,10 @@ $app.addEventListener("pointerdown", (ev) => {
   hold.x = ev.clientX; hold.y = ev.clientY;
   hold.timer = setTimeout(() => {
     hold.timer = 0;
+    if (row.dataset.rid) {
+      hold.fired = true; navigator.vibrate?.(15);
+      S.rMenu = { id: row.dataset.rid, day: row.dataset.day }; S.dialog = "r-menu"; render(); return;
+    }
     const t = S.tasks.find((x) => x.id === row.dataset.id);
     if (!t) return;
     hold.fired = true; // 손을 뗄 때 오는 클릭은 무시한다 (창이 바로 닫히거나 일정이 열리지 않게)
@@ -1870,11 +2114,36 @@ $app.addEventListener("click", async (ev) => {
       S.tab = v; if (v === "groups") { S.error = null; S.lmsMsg = null; } render(); if (v === "chat") scrollChat(); if (v === "acts") loadActs(); break;
     case "interest": toggleInterest(v); break;
     case "act-add": S.busy = true; render(); await addActivity(id); S.busy = false; render(); break;
-    case "add": S.overlay = "add"; S.draft = null; render(); break;
+    case "add": closeForms(); S.overlay = "add"; render(); break;
     case "archive": S.overlay = "archive"; render(); break;
     case "drawer": S.overlay = "drawer"; loadDrawer(); break;
     case "drawer-tab": S.drawer.tab = v; render(); break;
-    case "close": S.overlay = null; S.editingId = null; S.draft = null; S.aiItems = null; render(); break;
+    case "close": closeForms(); render(); break;
+    case "add-kind": S.addKind = v; if (v === "routine" && !S.rd) openRoutine(null); render(); break;
+    case "r-open": { const x = S.routines.find((y) => y.id === el.dataset.rid); if (x) { S.routineId = x.id; openRoutine(x); render(); } break; }
+    case "r-repeat": S.rd.repeat = v; render(); break;
+    case "r-day": S.rd.days = toggled(S.rd.days, Number(v)); render(); break;
+    case "r-hide": S.rd.friendHide = !S.rd.friendHide; render(); break;
+    case "r-unskip": S.rd.skips = S.rd.skips.filter((x) => x !== v); render(); break;
+    case "r-save": saveRoutine(); break;
+    case "r-menu": S.rMenu = { id: S.rd.id }; S.dialog = "r-menu"; render(); break;
+    case "r-skip": {
+      const { id: rid, day } = S.rMenu; S.dialog = null; render();
+      updateDoc(doc(routinesCol(), rid), { skips: arrayUnion(day) }).then(() => toast(`${fmtDay(dayMs(day))}은 쉬어요`)).catch((e) => toast(message(e)));
+      break;
+    }
+    case "r-delete": {
+      const rid = S.rMenu.id; S.dialog = null; closeForms(); render();
+      deleteDoc(doc(routinesCol(), rid)).then(() => toast("고정 일정을 삭제했어요")).catch((e) => toast(message(e)));
+      break;
+    }
+    case "friend-hide": S.draft.friendHide = !S.draft.friendHide; render(); break;
+    case "cal-who": S.tab = "calendar"; S.overlay = null; watchFriend(v || null); render(); break;
+    case "fr-copy": navigator.clipboard.writeText(S.myCode).then(() => toast("친구 코드를 복사했어요")).catch(() => toast("복사하지 못했어요. 코드를 직접 적어 주세요.")); break;
+    case "fr-send": { const code = val("fr-code"); run(async () => { const m = await askFriend(code); S.dialog = null; toast(m); }); break; }
+    case "fr-ok": run(async () => { await acceptFriend(v); toast("친구가 됐어요"); }); break;
+    case "fr-ask-drop": S.dropId = v; S.dialog = "fr-drop"; render(); break;
+    case "fr-drop": S.dialog = null; run(() => dropFriend(v)); break;
     case "ai-shot": pickShot(); break;
     case "ai-toggle": { const it = S.aiItems?.[+v]; if (it) { it.on = !it.on; render(); } break; }
     case "ai-one": { const it = S.aiItems?.[+v]; if (it) { S.aiItems = null; fillDraft(it); } break; }
@@ -1890,6 +2159,7 @@ $app.addEventListener("click", async (ev) => {
       S.dialog = "gs-" + v; S.error = null; S.lmsMsg = null; render();
       if (v === "ai") { S.aiKey = null; S.aiLinks = null; render(); loadAiLinks(); }
       if (v === "push") pushStatus().then((s) => { S.pushState = s; if (S.dialog === "gs-push") render(); }).catch(() => {});
+      if (v === "friend" && !S.myCode) myFriendCode().then((c) => { S.myCode = c; if (S.dialog === "gs-friend") render(); }).catch((e) => toast(message(e)));
       if (v === "create") document.getElementById("g-new")?.focus();
       if (v === "join") document.getElementById("g-code")?.focus();
       break;
@@ -2034,7 +2304,7 @@ $app.addEventListener("click", async (ev) => {
     case "toggle-shared": S.draft.shared = !S.draft.shared; render(); break;
     case "set-shared": S.draft.shared = !!v; render(); break;
     case "pick-date": S.draft.date = v; S.draft.noDue = false; render(); break;
-    case "time-open": openTime(S.draft.time); break;
+    case "time-open": S.tpKey = v || ""; openTime(v ? S.rd[v] : S.draft.time); break;
     case "tp-pick": { const c = el.parentElement; c.scrollTo({ top: [...c.children].indexOf(el) * TP_ROW, behavior: "smooth" }); break; }
     case "tp-pm": S.tp.pm = Number(v); render(); break;
     case "tp-direct": {
@@ -2045,7 +2315,7 @@ $app.addEventListener("click", async (ev) => {
       if (t.direct) document.getElementById("tp-h")?.focus();
       break;
     }
-    case "tp-ok": { const now = tpValue(); if (now && S.draft) { S.draft.time = now; S.dialog = null; render(); } break; }
+    case "tp-ok": { const now = tpValue(); if (now && (S.tpKey ? S.rd : S.draft)) { if (S.tpKey) S.rd[S.tpKey] = now; else S.draft.time = now; S.dialog = null; render(); } break; }
     case "no-due": S.draft.noDue = !S.draft.noDue; render(); break;
     case "del-yes": { const t = S.tasks.find((x) => x.id === S.delId); S.dialog = null; if (t) trash(t); render(); break; }
     case "add-cat": S.newCat = { label: "", icon: "star" }; S.dialog = "addCat"; render(); document.getElementById("c-name")?.focus(); break;
@@ -2075,6 +2345,11 @@ $app.addEventListener("input", (ev) => {
   if (f && S.draft) {
     S.draft[f] = ev.target.value;
     if (f === "title") { const b = document.querySelector('[data-act="save"]'); if (b) b.disabled = !ev.target.value.trim(); }
+  }
+  const rf = ev.target.dataset.rf;
+  if (rf && S.rd) {
+    S.rd[rf] = ev.target.value;
+    if (rf === "title") { const b = document.querySelector('[data-act="r-save"]'); if (b) b.disabled = !ev.target.value.trim(); }
   }
   // 직책 칸: 적은 값과 같은 예시 칩을 켠다
   if (ev.target.id?.endsWith("title") || ev.target.id === "m-title") syncTitleChips(ev.target.id);
@@ -2226,7 +2501,7 @@ async function saveForm() {
   const data = {
     title: d.title.trim(), dueAt: noDue ? null : due, category: custom ? "etc" : d.cat.key,
     place: d.place.trim(), todo: d.todo.trim(), submitTo: d.submitTo.trim(), memo: d.memo.trim(),
-    createdBy: t ? t.createdBy : S.user.uid, shared: d.shared,
+    createdBy: t ? t.createdBy : S.user.uid, shared: d.shared, friendHide: d.friendHide,
     catKey: custom ? d.cat.key : null, catLabel: custom ? d.cat.label : null, catIcon: custom ? d.cat.icon : null,
   };
   try {
@@ -2239,7 +2514,7 @@ async function saveForm() {
     toast(!shownIds().includes(teamId) ? "등록했어요 · 반영 안 하는 그룹이라 목록에는 안 보여요"
       : !t ? (d.shared ? "팀 공지로 등록했어요" : "내 일정으로 등록했어요") : "저장했어요");
     if (S.tab === "calendar" && !noDue) { S.calDay = dayOf(due); S.calMonth = monthOf(due); }
-    S.overlay = null; S.editingId = null; S.draft = null; render();
+    closeForms(); render();
   } catch (e) { toast(message(e)); }
 }
 

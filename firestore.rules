@@ -23,6 +23,66 @@ service cloud.firestore {
       allow create, update: if signedIn() && request.auth.uid == uid
         && (request.resource.data.get('role', 'member') != 'owner' || ownsTeam(request.resource.data.teamId));
       allow delete: if signedIn() && request.auth.uid == uid;
+
+      // 고정 일정(알바·수업처럼 정해진 시간에 반복): 나만. 친구에게는 아래 friendViews 요약으로만 보인다
+      match /routines/{id} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid && okId(id);
+      }
+    }
+
+    // ───── 친구 ─────
+    // 친구 코드 → 그 사람. 코드를 아는 사람만 하나씩 읽고, 목록 조회는 막는다 (이름은 적지 않는다)
+    match /friendCodes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && okCode(code)
+        && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.friendCode == code;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // 친구 신청·친구 관계. 문서 ID는 두 사람 uid를 작은 것부터 이은 것이라 둘 사이에 하나뿐이다.
+    // 신청은 상대의 친구 코드를 아는 사람만, 수락은 신청받은 사람만 할 수 있다
+    function pairId(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+    match /friends/{id} {
+      function me() { return request.auth.uid; }
+      function other() { return request.resource.data.uids[0] == me() ? request.resource.data.uids[1] : request.resource.data.uids[0]; }
+      function okNames(n) { return n is map && n.get(me(), '') is string && n.get(me(), '').size() >= 1 && n.get(me(), '').size() <= 20; }
+      allow read: if signedIn() && me() in resource.data.uids;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uids', 'from', 'code', 'names', 'status', 'at'])
+        && request.resource.data.uids is list && request.resource.data.uids.size() == 2
+        && me() in request.resource.data.uids && other() != me()
+        && request.resource.data.uids[0] < request.resource.data.uids[1]
+        && id == pairId(me(), other())
+        && request.resource.data.from == me() && request.resource.data.status == 'wait'
+        && request.resource.data.at is int
+        && okNames(request.resource.data.names) && request.resource.data.names.keys().hasOnly([me()])
+        && okCode(request.resource.data.code)
+        && get(/databases/$(database)/documents/friendCodes/$(request.resource.data.code)).data.uid == other();
+      // 수락(신청받은 사람)과 내 이름 고치기. 상대 이름·신청자는 못 바꾼다
+      allow update: if signedIn() && me() in resource.data.uids
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'names'])
+        && (request.resource.data.status == resource.data.status
+            || (resource.data.status == 'wait' && request.resource.data.status == 'ok' && resource.data.from != me()))
+        && okNames(request.resource.data.names)
+        && request.resource.data.names.diff(resource.data.names).affectedKeys().hasOnly([me()]);
+      // 신청 취소·거절·친구 끊기: 둘 중 누구나
+      allow delete: if signedIn() && me() in resource.data.uids;
+    }
+
+    // 친구에게 보이는 내 일정 요약(제목·시간·장소·분류만). 내 기기가 올리고, 수락된 친구만 읽는다.
+    // 일정 원본은 친구가 읽을 수 없다. 탈퇴한 사람 것은 아무도 못 읽는다
+    match /friendViews/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid
+        || (get(/databases/$(database)/documents/friends/$(pairId(request.auth.uid, uid))).data.status == 'ok'
+            && exists(/databases/$(database)/documents/users/$(uid))));
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['tasks', 'routines', 'at'])
+        && request.resource.data.tasks is list && request.resource.data.tasks.size() <= 300
+        && request.resource.data.routines is list && request.resource.data.routines.size() <= 50;
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // 요금제: 나만 읽는다. 결제 확인 서버(서비스 계정)만 쓴다

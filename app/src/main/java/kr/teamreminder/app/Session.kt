@@ -197,7 +197,7 @@ object Session {
      * 초대 코드는 codes/{코드} = { teamId } 로 따로 둔다. 코드를 아는 사람만 하나씩 읽을 수 있다.
      * 들어갈 때는 멤버 문서에 joinCode를 함께 적고, 규칙이 그 그룹의 코드와 맞는지 확인한다.
      */
-    private fun newCode() = (1..6).map { CODE_CHARS.random() }.joinToString("")
+    internal fun newCode() = (1..6).map { CODE_CHARS.random() }.joinToString("")
 
     private suspend fun myName(uid: String): String =
         userDoc(uid).get().await().getString("name").orEmpty().trim().take(Members.MAX_NAME).ifBlank { "회원" }
@@ -336,6 +336,9 @@ object Session {
         }
         // AI 비서 연결도 끊는다 (실패해도 회원 정보가 없으면 서버가 일정을 주지 않는다)
         try { AiLinks.revokeAll() } catch (_: Exception) { /* 넘어감 */ }
+        // 고정 일정, 친구 관계와 친구에게 보이던 일정 요약
+        Routines.deleteAll(uid)
+        Friends.deleteAll(uid)
         userDoc(uid).delete().await()
         user.delete().await()
     }

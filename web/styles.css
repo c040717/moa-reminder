@@ -870,3 +870,38 @@ html.app-first #intro { display: none; }
 .tp-in .input { text-align: center; font-size: 24px; font-weight: 700; padding-right: 32px; }
 .tp-in label span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--sub); }
 .tp-foot { margin-top: 20px; }
+
+/* 고정 일정(알바·수업 등 반복) · 친구 */
+.rmark { width: 4px; height: 32px; border-radius: 2px; background: var(--accent); flex: none; margin: 0 18px 0 10px; }
+.rmark.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dis); margin: 0 16px 0 8px; }
+.trow.past .rmark { background: var(--dis); }
+.trow.past .t, .trow.past .when b { color: var(--sub); }
+.trow .when.span { display: flex; flex-direction: column; align-items: flex-end; line-height: 20px; }
+.trow .when.span b { font-weight: 700; color: var(--ink); }
+.trow .when.span b + b { font-weight: 500; color: var(--sub); }
+.dots i.bar { width: 12px; }
+.ctime { display: block; height: 16px; margin-top: 1px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--accent-deep); white-space: nowrap; letter-spacing: -.3px; }
+.ctime em { font-style: normal; color: var(--sub); margin-left: 1px; }
+.day.out .ctime { opacity: .5; }
+.chips.who { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 12px; scrollbar-width: none; }
+.chips.who::-webkit-scrollbar { display: none; }
+.chips.who .chip { flex: none; }
+.kind.segctl { margin: 8px 24px 12px; }
+.wdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin-top: 12px; justify-items: center; }
+.wdays button { width: 100%; max-width: 40px; aspect-ratio: 1; padding: 0; border-radius: 50%; font-size: 15px; font-weight: 500; color: var(--sub2); background: var(--soft); }
+.wdays button.sun { color: var(--danger); }
+.wdays button.on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.fcheck { margin-top: 12px; }
+.fcheck .box svg { width: 14px; height: 14px; color: var(--on-accent); }
+.fcheck:disabled { opacity: .5; }
+.set-row.fr { cursor: default; }
+.set-row.fr[data-act] { cursor: pointer; }
+.set-row.fr small { display: block; font-size: 13px; font-weight: 400; color: var(--sub); }
+.mycode { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-radius: var(--r-control); background: var(--soft); }
+.mycode b { font-size: 22px; letter-spacing: 4px; }
+.tab { position: relative; }
+.tab-dot { position: absolute; top: 6px; left: calc(50% + 10px); width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.row2 > * { min-width: 0; }
+.row2 input[type="date"] { width: 100%; min-width: 0; padding-left: 12px; padding-right: 8px; }
+.set-list + .pill.wide, .hint + .pill.wide { margin-top: 12px; }
+.gbtns + .list-head-row, .content > .pill.wide + .list-head { margin-top: 24px; }

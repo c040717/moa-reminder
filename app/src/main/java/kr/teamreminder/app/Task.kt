@@ -77,6 +77,8 @@ data class Task(
     val createdBy: String = "",
     /** 팀 공지: 참이면 팀원 전체에게 보이고, 거짓이면 등록한 사람만 보는 개인 리마인더. */
     val shared: Boolean = false,
+    /** 참이면 친구에게 보이지 않는다 ('친구에게 보이기'를 끈 개인 일정). */
+    val friendHide: Boolean = false,
     /** 직접 만든 카테고리면 그 키·이름·아이콘. 일정에 같이 저장해서 팀원에게도 같은 모양으로 보인다. */
     val customCat: Cat? = null,
     /** 이 일정이 들어 있는 그룹. */
@@ -100,7 +102,7 @@ data class Task(
         .put("category", category.key)
         .put("place", place).put("todo", todo).put("submitTo", submitTo).put("memo", memo)
         .put("purged", purged)
-        .put("createdBy", createdBy).put("shared", shared).put("teamId", teamId)
+        .put("createdBy", createdBy).put("shared", shared).put("friendHide", friendHide).put("teamId", teamId)
         .apply {
             customCat?.let { put("catKey", it.key).put("catLabel", it.label).put("catIcon", it.icon) }
             doneAt?.let { put("doneAt", it) }
@@ -129,6 +131,7 @@ data class Task(
                 purged = o.optBoolean("purged", false),
                 createdBy = o.optString("createdBy", ""),
                 shared = o.optBoolean("shared", false),
+                friendHide = o.optBoolean("friendHide", false),
                 teamId = o.optString("teamId", ""),
                 customCat = if (o.has("catKey")) Cat(o.getString("catKey"), o.optString("catLabel"), o.optString("catIcon")) else null,
             )

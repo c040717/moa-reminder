@@ -101,6 +101,46 @@ await t("B가 없는 사유로 신고", assertFails(addDoc(collection(B, "report
 await t("B가 이상한 필드 넣어 신고", assertFails(addDoc(collection(B, "reports"), rep("B", { admin: true }))));
 await t("신고 목록 읽기는 아무도 못 함", Promise.all([assertFails(getDocs(collection(A, "reports"))), assertFails(getDocs(collection(B, "reports")))]));
 
+console.log("고정 일정·친구");
+const C = env.authenticatedContext("C").firestore();
+const K = env.authenticatedContext("kakao:1").firestore(); // 카카오 로그인 uid에는 ':'이 들어간다
+const req = (from, to, code, extra = {}) => ({ uids: [from, to].sort(), from, code, names: { [from]: "이름" }, status: "wait", at: 1, ...extra });
+const view = { tasks: [{ id: "1", title: "과제" }], routines: [], at: 1 };
+await t("B가 고정 일정 저장·읽기", (async () => { await assertSucceeds(setDoc(doc(B, "users/B/routines/r1"), { title: "알바" })); await assertSucceeds(getDocs(collection(B, "users/B/routines"))); })());
+await t("A가 B의 고정 일정 읽기·쓰기 막힘", Promise.all([assertFails(getDocs(collection(A, "users/B/routines"))), assertFails(setDoc(doc(A, "users/B/routines/r2"), { title: "x" }))]));
+await t("B가 내 친구 코드 만들기", (async () => { await assertSucceeds(setDoc(doc(B, "users/B"), { friendCode: "BBB234" }, { merge: true })); await assertSucceeds(setDoc(doc(B, "friendCodes/BBB234"), { uid: "B" })); })());
+await t("내 정보에 안 적은 코드는 못 만듦", assertFails(setDoc(doc(B, "friendCodes/BBB999"), { uid: "B" })));
+await t("X가 B의 코드 가로채기 막힘", (async () => { await setDoc(doc(X, "users/X"), { friendCode: "BBB234" }, { merge: true }); await assertFails(setDoc(doc(X, "friendCodes/BBB234"), { uid: "X" })); await assertFails(deleteDoc(doc(X, "friendCodes/BBB234"))); })());
+await t("친구 코드 목록 훑기 막힘", assertFails(getDocs(collection(X, "friendCodes"))));
+await t("B가 친구에게 보일 요약 올리기", assertSucceeds(setDoc(doc(B, "friendViews/B"), view)));
+await t("친구가 아니면 요약 못 읽음", assertFails(getDoc(doc(C, "friendViews/B"))));
+await t("코드 없이·틀린 코드로 신청 막힘", Promise.all([assertFails(setDoc(doc(C, "friends/B_C"), req("C", "B", "ZZZ234"))), assertFails(setDoc(doc(C, "friends/B_C"), req("C", "B", undefined, { code: "" })))]));
+await t("처음부터 수락된 상태로 신청 막힘", assertFails(setDoc(doc(C, "friends/B_C"), req("C", "B", "BBB234", { status: "ok" }))));
+await t("남의 이름으로 신청 막힘", assertFails(setDoc(doc(X, "friends/B_C"), req("C", "B", "BBB234"))));
+await t("문서 ID를 바꿔 신청 막힘", assertFails(setDoc(doc(C, "friends/C_B"), req("C", "B", "BBB234"))));
+await t("자기 자신에게 신청 막힘", assertFails(setDoc(doc(B, "friends/B_B"), req("B", "B", "BBB234"))));
+await t("C가 코드로 신청", assertSucceeds(setDoc(doc(C, "friends/B_C"), req("C", "B", "BBB234"))));
+await t("신청만으로는 요약 못 읽음", assertFails(getDoc(doc(C, "friendViews/B"))));
+await t("신청한 사람이 스스로 수락 막힘", assertFails(updateDoc(doc(C, "friends/B_C"), { status: "ok" })));
+await t("제3자 X가 수락·읽기·삭제 막힘", Promise.all([assertFails(updateDoc(doc(X, "friends/B_C"), { status: "ok" })), assertFails(getDoc(doc(X, "friends/B_C"))), assertFails(deleteDoc(doc(X, "friends/B_C")))]));
+await t("B가 수락하며 상대 이름 바꾸기 막힘", assertFails(updateDoc(doc(B, "friends/B_C"), { status: "ok", "names.B": "비", "names.C": "가짜" })));
+await t("B가 내 신청 목록 보기", assertSucceeds(getDocs(query(collection(B, "friends"), where("uids", "array-contains", "B")))));
+await t("X가 친구 관계 전체 훑기 막힘", Promise.all([assertFails(getDocs(collection(X, "friends"))), assertFails(getDocs(query(collection(X, "friends"), where("uids", "array-contains", "B"))))]));
+await t("B가 수락", assertSucceeds(updateDoc(doc(B, "friends/B_C"), { status: "ok", "names.B": "비" })));
+await t("수락 뒤 C가 B 요약 읽기", assertSucceeds(getDoc(doc(C, "friendViews/B"))));
+await t("친구여도 일정 원본·고정 일정·내 정보는 못 읽음", Promise.all([assertFails(getDoc(doc(C, "teams/T/tasks/b-1"))), assertFails(getDocs(collection(C, "users/B/routines"))), assertFails(getDoc(doc(C, "users/B")))]));
+await t("친구가 내 요약 고치기 막힘", assertFails(setDoc(doc(C, "friendViews/B"), view)));
+await t("요약에 다른 칸 넣기 막힘", assertFails(setDoc(doc(B, "friendViews/B"), { ...view, memo: "x" })));
+await t("C가 내 이름만 고치기", (async () => { await assertSucceeds(updateDoc(doc(C, "friends/B_C"), { "names.C": "새이름" })); await assertFails(updateDoc(doc(C, "friends/B_C"), { "names.B": "가짜" })); })());
+await t("카카오 계정(uid에 :) 신청·수락·읽기", (async () => {
+  await assertSucceeds(setDoc(doc(K, "friends/B_kakao:1"), req("kakao:1", "B", "BBB234")));
+  await assertSucceeds(updateDoc(doc(B, "friends/B_kakao:1"), { status: "ok", "names.B": "비" }));
+  await assertSucceeds(getDoc(doc(K, "friendViews/B")));
+  await assertSucceeds(updateDoc(doc(K, "friends/B_kakao:1"), { "names.kakao:1": "새이름" }));
+})());
+await t("C가 친구 끊으면 바로 못 읽음", (async () => { await assertSucceeds(deleteDoc(doc(C, "friends/B_C"))); await assertFails(getDoc(doc(C, "friendViews/B"))); })());
+await t("B가 탈퇴하면 남은 요약도 못 읽음", (async () => { await assertSucceeds(deleteDoc(doc(B, "users/B"))); await assertFails(getDoc(doc(K, "friendViews/B"))); })());
+
 console.log(`\n결과: 통과 ${pass} / 실패 ${fail}`);
 await env.cleanup();
 process.exit(fail ? 1 : 0);

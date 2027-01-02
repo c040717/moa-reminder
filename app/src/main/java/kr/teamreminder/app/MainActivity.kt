@@ -170,6 +170,24 @@ class MainActivity : ComponentActivity() {
     /** 목록·달력에 보이는 남은 일정. */
     private val active: List<Task> get() = tasks.filter { it.isActive }
 
+    /** 내 고정 일정 (알바·수업처럼 반복). */
+    private var routines by mutableStateOf(listOf<Routine>())
+    /** 상세·편집 화면에 열려 있는 고정 일정. */
+    private var openRoutine by mutableStateOf<Routine?>(null)
+    /** 꾹 누르거나 삭제를 누른 고정 일정. 날짜가 있으면 그 날만 쉬기도 고를 수 있다. */
+    private var routineMenu by mutableStateOf<Pair<Routine, LocalDate?>?>(null)
+
+    /** 친구와 주고받은 친구 신청. */
+    private var friends by mutableStateOf(listOf<Friend>())
+    /** 달력에서 보고 있는 친구. null이면 내 달력. */
+    private var calWho by mutableStateOf<String?>(null)
+    private val calFriend: Friend? get() = friends.firstOrNull { it.ok && it.uid == calWho }
+
+    /** 서버에서 확인한 내 일정: 그룹들과 고정 일정. 다 확인되기 전에는 친구에게 올리지 않는다. */
+    private val liveTeams = mutableStateMapOf<String, Boolean>()
+    private var routinesLive by mutableStateOf(false)
+    private var sentView: FriendView? = null
+
     /** 상세·편집 화면에 열려 있는 일정. */
     private var editingId by mutableStateOf<String?>(null)
 
@@ -499,7 +517,7 @@ class MainActivity : ComponentActivity() {
         val shownKey = shownIds.joinToString(",")
         DisposableEffect(shownKey, uid) {
             val regs = if (uid != null) shownIds.map { id ->
-                TeamTasks.listen(id, uid, { onTeamTasks(id, it) }, ::listenFailed)
+                TeamTasks.listen(id, uid, { onTeamTasks(id, it) }, ::listenFailed) { liveTeams[id] = true }
             } else emptyList()
             // 반영을 끈 그룹의 일정은 바로 화면에서 뺀다
             tasksByTeam.keys.retainAll(shownIds.toSet())
@@ -508,7 +526,37 @@ class MainActivity : ComponentActivity() {
                 TaskStore.replaceAll(this@MainActivity, teamTasks + lmsTasks)
             }
             saveNotifySession()
-            onDispose { regs.forEach { it.remove() } }
+            onDispose { regs.forEach { it.remove() }; liveTeams.clear() }
+        }
+        // 내 고정 일정과 친구 목록
+        DisposableEffect(uid) {
+            val regs = if (uid != null) listOf(
+                Routines.listen(uid, { list, live -> routines = list; if (live) routinesLive = true }, ::listenFailed),
+                Friends.listen(uid, { friends = it }, ::listenFailed),
+            ) else emptyList()
+            onDispose {
+                regs.forEach { it.remove() }
+                routines = emptyList(); routinesLive = false; friends = emptyList()
+                calWho = null; openRoutine = null; routineMenu = null; sentView = null
+            }
+        }
+        // 내 일정이 바뀌면 잠깐 모았다가 친구에게 보일 요약을 올린다 (친구가 있거나 내가 신청했을 때만)
+        val ready = routinesLive && shownIds.all { liveTeams[it] == true }
+        LaunchedEffect(teamTasks, routines, friends, ready) {
+            if (uid == null || !ready) return@LaunchedEffect
+            if (friends.none { it.ok || it.byMe }) { sentView = null; return@LaunchedEffect }
+            delay(800)
+            val since = LocalDate.now().minusDays(31).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val v = Friends.myView(teamTasks, routines, uid, since)
+            if (v == sentView) return@LaunchedEffect
+            try {
+                Friends.publish(v)
+                sentView = v
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Friends", "publish", e)
+            }
         }
 
         var tab by remember { mutableIntStateOf(TAB_LIST) }
@@ -566,8 +614,9 @@ class MainActivity : ComponentActivity() {
 
         val editing = editingId?.let { id -> tasks.firstOrNull { it.id == id } }
         // 일정 추가는 화면 위에 올라오는 바텀 시트라, 뒤 화면과 탭 바는 그대로 둔다
-        val onMain = editing == null && (overlay == OV_NONE || overlay == OV_ADD)
-        val close = { if (editing != null) editingId = null else overlay = OV_NONE }
+        val routine = openRoutine.takeIf { editing == null }
+        val onMain = editing == null && routine == null && (overlay == OV_NONE || overlay == OV_ADD)
+        val close = { if (editing != null) editingId = null else if (routine != null) openRoutine = null else overlay = OV_NONE }
         BackHandler(enabled = !onMain, onBack = close)
 
         // 배경은 바깥 GlassRoot가 깔아 두었다 (흰 바탕, 맨 위만 옅은 파랑)
@@ -576,6 +625,7 @@ class MainActivity : ComponentActivity() {
                 Header(
                     title = when {
                         editing != null -> "일정 상세"
+                        routine != null -> "고정 일정"
                         overlay == OV_ARCHIVE -> "보관함"
                         overlay == OV_DRAWER -> "채팅방 서랍"
                         overlay == OV_GROUPS -> "그룹"
@@ -603,10 +653,12 @@ class MainActivity : ComponentActivity() {
                         editing != null -> key(editing.id) {
                             TaskForm(editing, null) { editingId = null }
                         }
+                        routine != null -> key(routine.id) {
+                            RoutineForm(routine, onSave = { if (saveRoutine(it)) openRoutine = null }, onDelete = { routineMenu = routine to null })
+                        }
                         overlay == OV_ARCHIVE -> ArchiveScreen(now)
                         overlay == OV_DRAWER -> chatTeamId?.let { cid -> key(cid) { ChatDrawer(cid, membersByTeam[cid].orEmpty()) } }
-                        overlay == OV_GROUPS -> GroupsScreen(onSignOut)
-                        tab == TAB_GROUPS -> GroupsScreen(onSignOut)
+                        overlay == OV_GROUPS || tab == TAB_GROUPS -> GroupsScreen(onSignOut) { calWho = it; overlay = OV_NONE; tab = TAB_CALENDAR }
                         tab == TAB_LIST -> ReminderList(now, listDay) { listDay = it }
                         tab == TAB_ACTS -> ActivitiesScreen()
                         tab == TAB_CHAT -> {
@@ -627,7 +679,7 @@ class MainActivity : ComponentActivity() {
                         else -> CalendarScreen(now, selectedDay) { selectedDay = it }
                     }
                     // 목록·달력에서는 오른쪽 아래에 떠 있는 "일정 추가" 버튼
-                    if (onMain && (tab == TAB_LIST || tab == TAB_CALENDAR)) {
+                    if (onMain && (tab == TAB_LIST || (tab == TAB_CALENDAR && calFriend == null))) {
                         AddButton(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 16.dp)) { overlay = OV_ADD }
                     }
                 }
@@ -635,9 +687,46 @@ class MainActivity : ComponentActivity() {
             }
         }
         deleting?.let { DeleteDialog(it) }
+        routineMenu?.let { (r, d) -> RoutineMenu(r, d) }
         if (overlay == OV_ADD) AddSheet(defaultDay = if (tab == TAB_CALENDAR) selectedDay else null, onClose = { overlay = OV_NONE }) { day ->
             selectedDay = day
             overlay = OV_NONE
+        }
+    }
+
+    /** 고정 일정을 저장한다. 잘못 적은 칸이 있으면 알려 주고 false. */
+    private fun saveRoutine(r: Routine): Boolean {
+        val uid = profile?.uid ?: return false
+        r.error()?.let { toast(it); return false }
+        Routines.save(uid, r, ::writeFailed)
+        toast(if (r.id.isEmpty()) "고정 일정으로 등록했어요" else "저장했어요")
+        return true
+    }
+
+    /** 고정 일정을 꾹 눌렀을 때(그날만 쉬기·삭제), 상세에서 삭제를 눌렀을 때(삭제만). */
+    @Composable
+    private fun RoutineMenu(r: Routine, day: LocalDate?) {
+        val uid = profile?.uid ?: return
+        SettingSheet(if (day != null) r.title else "고정 일정을 삭제할까요?", onClose = { routineMenu = null }) {
+            if (day == null) Text(r.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Ui.Ink)
+            Text(
+                (if (day != null) "이 날만 쉬거나, 반복 전체를 삭제할 수 있어요. " else "") + "삭제하면 지난 날짜의 기록까지 사라지고 되돌릴 수 없어요.",
+                fontSize = 14.sp, color = Ui.Sub2, lineHeight = 21.sp,
+            )
+            if (day != null) PillButton("${Fmt.dayLabel(day)}만 쉬기", modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, onClick = {
+                routineMenu = null
+                Routines.save(uid, r.copy(skips = r.skips + day), ::writeFailed)
+                toast("${Fmt.dayLabel(day)}은 쉬어요")
+            })
+            Text(
+                "전체 삭제", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ui.Danger, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Ui.RControl)).border(1.dp, Ui.LineStrong, RoundedCornerShape(Ui.RControl)).clickable {
+                    routineMenu = null
+                    openRoutine = null
+                    Routines.delete(uid, r.id, ::writeFailed)
+                    toast("고정 일정을 삭제했어요")
+                }.padding(vertical = 17.dp),
+            )
         }
     }
 
@@ -657,6 +746,8 @@ class MainActivity : ComponentActivity() {
             var aiBusy by remember { mutableStateOf(false) }
             var aiItems by remember { mutableStateOf<List<Ai.Item>?>(null) }
             var seed by remember { mutableStateOf<Ai.Item?>(null) }
+            // 할 일·마감(0) 또는 알바·수업 같은 고정 일정(1)
+            var kind by remember { mutableIntStateOf(0) }
             val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
                 aiBusy = true
@@ -676,7 +767,7 @@ class MainActivity : ComponentActivity() {
             }
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("새 일정", fontSize = 20.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
-                if (aiItems == null) Text(
+                if (aiItems == null && kind == 0) Text(
                     if (aiBusy) "캡처 읽는 중…" else "✨ 캡처로 채우기",
                     color = Ui.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
@@ -687,7 +778,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val list = aiItems
-            if (list != null) AiPicker(list, onBack = { aiItems = null }, onOne = { aiItems = null; seed = it }) { chosen ->
+            if (list == null) Segmented(
+                listOf("할 일·마감", "고정 일정"), selected = kind, enabled = !aiBusy,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp).fillMaxWidth(),
+            ) { kind = it }
+            if (kind == 1) {
+                val from = defaultDay ?: LocalDate.now()
+                RoutineForm(Routine(from = from, days = setOf(Routine.dow(from))), onSave = { if (saveRoutine(it)) onDone(from) })
+            } else if (list != null) AiPicker(list, onBack = { aiItems = null }, onOne = { aiItems = null; seed = it }) { chosen ->
                 val tid = team?.id?.takeIf { it in shownIds } ?: shownIds.firstOrNull() ?: team?.id.orEmpty()
                 if (tid.isNotBlank()) chosen.forEach { x ->
                     val t = Task(
@@ -795,7 +893,7 @@ class MainActivity : ComponentActivity() {
 
     /** 그룹 화면 (위 설명 참고). */
     @Composable
-    private fun GroupsScreen(onSignOut: () -> Unit) {
+    private fun GroupsScreen(onSignOut: () -> Unit, onFriend: (String) -> Unit) {
         val p = profile ?: return
         val scope = rememberCoroutineScope()
         var newName by remember { mutableStateOf("") }
@@ -808,7 +906,9 @@ class MainActivity : ComponentActivity() {
         var leaving by remember { mutableStateOf<Team?>(null) }
         var editingMember by remember { mutableStateOf<Team?>(null) }
         var deleting by remember { mutableStateOf(false) }
-        /** 지금 열린 설정 창: create·join·lms·info·link·ai */
+        var dropping by remember { mutableStateOf<Friend?>(null) }
+        var friendCode by remember { mutableStateOf("") }
+        /** 지금 열린 설정 창: create·join·lms·info·link·ai·friend */
         var sheet by remember { mutableStateOf<String?>(null) }
 
         fun run(done: String, block: suspend () -> Unit) {
@@ -818,7 +918,7 @@ class MainActivity : ComponentActivity() {
                 try {
                     block()
                     reloadGroups()
-                    toast(done)
+                    if (done.isNotEmpty()) toast(done)
                 } catch (e: KakaoCancelled) {
                     // 카카오 창을 직접 닫았으면 아무 말 없이 넘어간다
                 } catch (e: NaverCancelled) {
@@ -909,6 +1009,49 @@ class MainActivity : ComponentActivity() {
                 PillButton("새 그룹 만들기", onClick = { sheet = "create" }, modifier = Modifier.weight(1f), arrow = true)
                 PillButton("초대 코드로 참여", onClick = { sheet = "join" }, modifier = Modifier.weight(1f), arrow = true)
             }
+            Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.Bottom) {
+                Text("친구", fontSize = 20.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
+                Text("서로 일정을 볼 수 있어요", fontSize = 12.sp, color = Ui.Sub)
+            }
+            val asks = friends.filter { !it.ok && !it.byMe }
+            if (friends.isNotEmpty()) GlassCard(Modifier.fillMaxWidth()) {
+                (asks + friends.filter { it.ok } + friends.filter { !it.ok && it.byMe }).forEachIndexed { i, f ->
+                    if (i > 0) SettingDivider()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .then(if (f.ok) Modifier.clickable(onClickLabel = "일정 보기") { onFriend(f.uid) } else Modifier)
+                            .padding(start = 16.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (f.byMe && !f.ok) "보낸 신청" else f.name.ifBlank { "이름 없음" }, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                                color = Ui.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!f.ok && !f.byMe) Text("친구 신청", fontSize = 13.sp, color = Ui.Sub)
+                        }
+                        when {
+                            f.ok -> {
+                                Text("일정 보기", fontSize = 14.sp, color = Ui.Sub)
+                                SmallAction("끊기", Ui.Sub) { dropping = f }
+                            }
+                            f.byMe -> {
+                                Text("수락 기다리는 중", fontSize = 14.sp, color = Ui.Sub)
+                                SmallAction("취소", Ui.Sub) { if (!busy) run("신청을 취소했어요") { Friends.drop(f.uid, friends) } }
+                            }
+                            else -> {
+                                SmallAction("거절", Ui.Sub) { if (!busy) run("신청을 거절했어요") { Friends.drop(f.uid, friends) } }
+                                PillButton("수락", onClick = { run("친구가 됐어요") { Friends.accept(f.uid, p.name) } }, filled = true, enabled = !busy)
+                            }
+                        }
+                    }
+                }
+            }
+            if (asks.isNotEmpty()) Text(
+                "수락하면 서로의 개인 일정을 볼 수 있어요. 가리고 싶은 일정은 그 일정에서 '친구에게 보이기'를 끄세요.",
+                fontSize = 14.sp, color = Ui.Sub, lineHeight = 20.sp,
+            )
+            PillButton("친구 추가", onClick = { sheet = "friend" }, modifier = Modifier.fillMaxWidth(), arrow = true)
             Text("설정", fontSize = 20.sp, lineHeight = 1.25.em, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.padding(top = 16.dp))
             // 설정은 카드 여러 개 대신 한 목록으로 묶는다
             GlassCard(Modifier.fillMaxWidth()) {
@@ -988,6 +1131,49 @@ class MainActivity : ComponentActivity() {
                 PillButton("참여하기", onClick = { sheet = null; run("그룹에 들어왔어요") { Session.joinTeam(code, teams.map { it.id }, joinTitle); code = ""; joinTitle = "" } },
                     modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, enabled = code.length == 6 && !busy)
             }
+            "friend" -> SettingSheet("친구 추가", onClose = { sheet = null }) {
+                var mine by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(Unit) {
+                    try {
+                        mine = Friends.myCode()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        writeFailed(e)
+                    }
+                }
+                Text(
+                    "친구가 되면 서로의 개인 일정과 고정 일정을 볼 수 있어요. 가리고 싶은 일정은 그 일정에서 '친구에게 보이기'를 끄세요.",
+                    fontSize = 14.sp, color = Ui.Sub, lineHeight = 20.sp,
+                )
+                FormLabel("내 친구 코드")
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Ui.RControl)).background(Ui.Surface2).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(mine ?: "······", fontSize = 22.sp, letterSpacing = 4.sp, fontWeight = FontWeight.Bold, color = Ui.Ink, modifier = Modifier.weight(1f))
+                    PillButton("복사", enabled = mine != null, onClick = {
+                        (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("모아 친구 코드", mine))
+                        toast("친구 코드를 복사했어요")
+                    })
+                }
+                FormLabel("친구에게 받은 코드")
+                OutlinedTextField(
+                    value = friendCode, onValueChange = { friendCode = it.trim().uppercase().take(6) }, singleLine = true,
+                    placeholder = { Text("친구 코드 6자리", color = Ui.Sub) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    shape = RoundedCornerShape(Ui.RControl), colors = glassFieldColors(), modifier = Modifier.fillMaxWidth(),
+                )
+                PillButton("친구 신청", onClick = {
+                    run("") {
+                        val msg = Friends.ask(friendCode, friends, p.name)
+                        sheet = null
+                        friendCode = ""
+                        toast(msg)
+                    }
+                }, modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, enabled = friendCode.length == 6 && !busy)
+            }
             "lms" -> SettingSheet("내 LMS 연결", onClose = { sheet = null }) { LmsCard(framed = false) }
             "ai" -> SettingSheet("AI 비서 연결", onClose = { sheet = null }) { AiLinksCard() }
             "update" -> SettingSheet("앱 업데이트", onClose = { sheet = null }) { UpdateCard() }
@@ -1021,7 +1207,7 @@ class MainActivity : ComponentActivity() {
                     shape = RoundedCornerShape(Ui.RControl), colors = glassFieldColors(), modifier = Modifier.fillMaxWidth(),
                 )
                 Text(p.email, fontSize = 14.sp, color = Ui.Sub, modifier = Modifier.padding(start = 4.dp))
-                PillButton("이름 저장", onClick = { sheet = null; run("이름을 바꿨어요") { Session.rename(myName) } },
+                PillButton("이름 저장", onClick = { sheet = null; run("이름을 바꿨어요") { Session.rename(myName); Friends.rename(friends, myName) } },
                     modifier = Modifier.fillMaxWidth(), filled = true, arrow = true, enabled = myName.isNotBlank() && myName.trim() != p.name && !busy)
             }
             "link" -> SettingSheet("로그인 연결", onClose = { sheet = null }) {
@@ -1073,6 +1259,18 @@ class MainActivity : ComponentActivity() {
                     }) { Text("탈퇴하기", color = Ui.Danger) }
                 },
                 dismissButton = { TextButton(onClick = { deleting = false }) { Text("취소") } },
+            )
+        }
+
+        dropping?.let { f ->
+            AlertDialog(
+                onDismissRequest = { dropping = null },
+                title = { Text("친구를 끊을까요?") },
+                text = { Text("${f.name}님과 서로의 일정을 더 이상 볼 수 없어요. 상대에게 알림은 가지 않아요.") },
+                confirmButton = {
+                    TextButton(onClick = { dropping = null; run("친구를 끊었어요") { Friends.drop(f.uid, friends) } }) { Text("끊기", color = Ui.Danger) }
+                },
+                dismissButton = { TextButton(onClick = { dropping = null }) { Text("취소") } },
             )
         }
 
@@ -1485,7 +1683,17 @@ class MainActivity : ComponentActivity() {
                     NavItem("대외활동", tab == TAB_ACTS, { CatIcon("activity", it, Modifier.size(24.dp)) }, Modifier.weight(1f)) { onSelect(TAB_ACTS) }
                 }
                 NavItem("채팅", tab == TAB_CHAT, { ChatIcon(it) }, Modifier.weight(1f)) { onSelect(TAB_CHAT) }
-                NavItem("그룹", tab == TAB_GROUPS, { ListIcon(it, Modifier.size(24.dp)) }, Modifier.weight(1f)) { onSelect(TAB_GROUPS) }
+                // 받은 친구 신청이 있으면 빨간 점
+                val asks = friends.count { !it.ok && !it.byMe }
+                NavItem("그룹", tab == TAB_GROUPS, {
+                    Box {
+                        ListIcon(it, Modifier.size(24.dp))
+                        if (asks > 0) Box(
+                            Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(8.dp).clip(CircleShape).background(Ui.Danger)
+                                .semantics { contentDescription = "친구 신청 ${asks}개" },
+                        )
+                    }
+                }, Modifier.weight(1f)) { onSelect(TAB_GROUPS) }
             }
         }
     }
@@ -1911,9 +2119,12 @@ class MainActivity : ComponentActivity() {
         // 마감이 지났는데 아직 안 끝낸 일정은 오늘 칸에 모은다
         val byDay = active.filter { it.hasDue }.groupBy { Fmt.day(it.dueAt).coerceAtLeast(today) }.filterKeys { it <= last }
         val noDue = active.filter { !it.hasDue }
+        // 고정 일정은 할 일 개수에는 넣지 않고, 그날 박스에 시간 순서대로 함께 보여 준다
+        val week = (0L..6L).map { today.plusDays(it) }
+        val fixed = week.associateWith { Routine.on(routines, it) }
         // 같은 날 일정은 한 박스로 묶는다
-        val groups = (if (day != null) listOf(day) else byDay.keys.sorted())
-            .mapNotNull { d -> byDay[d]?.let { d to it } }
+        val groups = (if (day != null) listOf(day) else week)
+            .filter { byDay[it] != null || fixed[it].orEmpty().isNotEmpty() }.map { it to byDay[it].orEmpty() }
         val shown = groups.flatMap { it.second }
         // 오늘·내일 박스 다음에 "이번 주" 제목을 끼운다 (일주일 전체를 볼 때만)
         val near = groups.filter { it.first <= today.plusDays(1) }
@@ -1925,8 +2136,8 @@ class MainActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { Greeting(day, shown.size, today) }
-            item { WeekStrip(today, day, byDay, onPick) }
-            if (shown.isEmpty()) {
+            item { WeekStrip(today, day, byDay, fixed.filterValues { it.isNotEmpty() }.keys, onPick) }
+            if (groups.isEmpty()) {
                 item {
                     EmptyHint(
                         if (day == null) "일주일 안에 남은 일정이 없어요.\n이후 일정은 달력에서 볼 수 있어요."
@@ -1934,15 +2145,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            items(near, key = { it.first.toEpochDay() }) { (d, list) -> DayGroup(d, list, today, now) }
+            items(near, key = { it.first.toEpochDay() }) { (d, list) -> DayGroup(d, today, dayRows(d, list, fixed[d].orEmpty(), today, now, home = true)) }
             if (day == null && later.isNotEmpty()) item(key = "week-head") {
                 Row(Modifier.padding(start = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("이번 주", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Sub2)
                     Spacer(Modifier.width(8.dp))
-                    Text("${later.sumOf { it.second.size }}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
+                    Text("${later.sumOf { it.second.size + fixed[it.first].orEmpty().size }}", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Ink)
                 }
             }
-            items(later, key = { it.first.toEpochDay() }) { (d, list) -> DayGroup(d, list, today, now) }
+            items(later, key = { it.first.toEpochDay() }) { (d, list) -> DayGroup(d, today, dayRows(d, list, fixed[d].orEmpty(), today, now, home = true)) }
             // 마감 없는 개인 일정은 날짜 칸에 못 들어가니 맨 아래에 따로 모은다
             if (day == null && noDue.isNotEmpty()) {
                 item(key = "nodue-head") {
@@ -1972,10 +2183,10 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 하루치 일정. boxed면 v1·v2처럼 날짜마다 박스로 나누고(홈), 아니면 박스 없이 줄만(달력).
-     * 왼쪽에 큰 날짜와 요일, 오른쪽에 그날 일정들.
+     * 왼쪽에 큰 날짜와 요일, 오른쪽에 그날 일정들(rows).
      */
     @Composable
-    private fun DayGroup(d: LocalDate, list: List<Task>, today: LocalDate, now: Long, boxed: Boolean = true) {
+    private fun DayGroup(d: LocalDate, today: LocalDate, rows: List<DayRow>, boxed: Boolean = true) {
         val isToday = d == today
         val shape = RoundedCornerShape(Ui.RCard)
         Row(
@@ -2010,12 +2221,72 @@ class MainActivity : ComponentActivity() {
                 if (label.isNotEmpty()) Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (isToday) Ui.Accent else Ui.Sub2)
             }
             Column(Modifier.weight(1f)) {
-                list.forEachIndexed { i, t ->
+                rows.forEachIndexed { i, row ->
                     // 한 박스 안 일정끼리는 얇은 선으로 나눈다
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(if (isToday && boxed) Ui.TodayLine else Ui.Line))
-                    key(t.id) { GroupRow(t, d, now, isToday) }
+                    key(row.key) { row.content() }
                 }
             }
+        }
+    }
+
+    /** 하루 박스 안의 한 줄. at 순서로 늘어놓는다. */
+    private class DayRow(val key: String, val at: Long, val content: @Composable () -> Unit)
+
+    private fun millis(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    /** 그날 줄들: 지난 마감 → 시간 순 (고정 일정은 시작 시간, 할 일은 마감 시간). */
+    private fun dayRows(d: LocalDate, list: List<Task>, fixed: List<Routine>, today: LocalDate, now: Long, home: Boolean): List<DayRow> = (
+        list.map { t -> DayRow(t.id, if (Fmt.day(t.dueAt) < d) 0L else t.dueAt) { GroupRow(t, d, now, d == today) } } +
+            fixed.map { r -> DayRow("r" + r.id, millis(r.startAt(d))) { RoutineRow(r, d, now, home) } }
+        ).sortedBy { it.at }
+
+    /** 고정 일정 한 줄. 마감이 아니라서 완료 체크가 없다. 홈에서는 시작·끝 시간을 두 줄로, 달력에서는 한 줄로 보여 준다. */
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    private fun RoutineRow(r: Routine, d: LocalDate, now: Long, home: Boolean, mine: Boolean = true) {
+        val past = millis(r.endAt(d)) < now
+        Row(
+            Modifier.fillMaxWidth()
+                .then(
+                    if (mine) Modifier.combinedClickable(onLongClickLabel = "이 날만 쉬기·삭제", onLongClick = { routineMenu = r to d }) { openRoutine = r }
+                    else Modifier,
+                )
+                .heightIn(min = 56.dp).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 체크 원 자리에 세로 막대
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(4.dp).height(32.dp).clip(RoundedCornerShape(2.dp)).background(if (past) Ui.Disabled else Ui.Accent))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    r.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, color = if (past) Ui.Sub else Ui.Ink,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOf(r.repeatLabel(), r.place).filter { it.isNotBlank() }.joinToString(" · "),
+                    fontSize = 14.sp, color = Ui.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            if (home) Column(horizontalAlignment = Alignment.End) {
+                Text(Fmt.hm(r.start), fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = if (past) Ui.Sub else Ui.Ink)
+                Text(Fmt.hm(r.end), fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = Ui.Sub)
+            } else Text("${Fmt.hm(r.start)}~${Fmt.hm(r.end)}", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ui.Sub2, maxLines = 1)
+        }
+    }
+
+    /** 친구의 할 일 한 줄 (보기만). */
+    @Composable
+    private fun FriendRow(t: FriendTask) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(8.dp).clip(CircleShape).background(Ui.Disabled)) }
+            Column(Modifier.weight(1f)) {
+                Text(t.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, lineHeight = 22.sp, color = Ui.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (t.sub.isNotEmpty()) Text(t.sub, fontSize = 14.sp, color = Ui.Sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (t.dueAt != NO_DUE) Text(Fmt.time(t.dueAt), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ui.Sub2, modifier = Modifier.padding(start = 8.dp))
         }
     }
 
@@ -2069,6 +2340,7 @@ class MainActivity : ComponentActivity() {
         today: LocalDate,
         day: LocalDate?,
         byDay: Map<LocalDate, List<Task>>,
+        fixedDays: Set<LocalDate>,
         onPick: (LocalDate?) -> Unit,
     ) {
         val days = (0L..6L).map { today.plusDays(it) }
@@ -2094,7 +2366,7 @@ class MainActivity : ComponentActivity() {
                     // 아무 날도 고르지 않았으면 오늘을 파란 원으로 표시한다
                     DayCell(
                         d = d, inMonth = true, selected = d == (day ?: today), isToday = d == today,
-                        dayTasks = byDay[d].orEmpty(),
+                        dots = byDay[d].orEmpty().size, bar = d in fixedDays,
                     ) { onPick(if (d == day) null else d) }
                 }
             }
@@ -2420,8 +2692,26 @@ class MainActivity : ComponentActivity() {
     private fun CalendarScreen(now: Long, selected: LocalDate, onSelect: (LocalDate) -> Unit) {
         val today = Fmt.day(now)
         var month by remember { mutableStateOf(YearMonth.from(selected)) }
+        // 친구 달력: 그 친구가 올린 요약을 보기만 한다
+        val who = calFriend
+        val pals = friends.filter { it.ok }
+        var view by remember(who?.uid) { mutableStateOf<FriendView?>(null) }
+        var loaded by remember(who?.uid) { mutableStateOf(false) }
+        DisposableEffect(who?.uid) {
+            val reg = who?.let { f -> Friends.watch(f.uid, { view = it; loaded = true }, ::listenFailed) }
+            onDispose { reg?.remove() }
+        }
+        val fixedAll = if (who == null) routines else view?.routines.orEmpty()
         val byDay = remember(tasks) { active.groupBy { Fmt.day(it.dueAt) } }
-        val dayTasks = byDay[selected].orEmpty()
+        val theirs = remember(view) { view?.tasks.orEmpty().groupBy { Fmt.day(it.dueAt) } }
+        val dots: (LocalDate) -> Int = { d -> if (who == null) byDay[d].orEmpty().size else theirs[d].orEmpty().size }
+        val dayFixed = Routine.on(fixedAll, selected)
+        val dayCount = dots(selected)
+        val rows = if (who == null) dayRows(selected, byDay[selected].orEmpty(), dayFixed, today, now, home = false)
+        else (
+            theirs[selected].orEmpty().mapIndexed { i, t -> DayRow("f$i", t.dueAt) { FriendRow(t) } } +
+                dayFixed.mapIndexed { i, r -> DayRow("g$i", millis(r.startAt(selected))) { RoutineRow(r, selected, now, home = false, mine = false) } }
+            ).sortedBy { it.at }
 
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -2429,6 +2719,13 @@ class MainActivity : ComponentActivity() {
             contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 친구가 있으면 맨 위에서 누구 일정을 볼지 고른다
+            if (pals.isNotEmpty()) item(key = "who") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("내 일정", onClick = { calWho = null }, filled = who == null)
+                    pals.forEach { f -> PillButton(f.name.ifBlank { "이름 없음" }, onClick = { calWho = f.uid }, filled = f.uid == who?.uid) }
+                }
+            }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -2496,7 +2793,11 @@ class MainActivity : ComponentActivity() {
                                                 inMonth = YearMonth.from(d) == m,
                                                 selected = d == selected,
                                                 isToday = d == today,
-                                                dayTasks = byDay[d].orEmpty(),
+                                                dots = dots(d),
+                                                // 고정 일정이 있으면 날짜 밑에 시작 시간을 적는다 (여러 개면 +개수)
+                                                time = if (fixedAll.isEmpty()) null else Routine.on(fixedAll, d).let { l ->
+                                                    if (l.isEmpty()) "" else Fmt.hm(l[0].start) + if (l.size > 1) "+${l.size - 1}" else ""
+                                                },
                                             ) {
                                                 month = YearMonth.from(d)
                                                 onSelect(d)
@@ -2520,20 +2821,37 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        (if (selected == today) "오늘 · " else "") + "남은 일정 ${dayTasks.size}개",
+                        (if (selected == today) "오늘 · " else "") + (if (dayFixed.isNotEmpty()) "고정 ${dayFixed.size}개 · " else "") +
+                            "${if (who == null) "남은 일정" else "할 일"} ${dayCount}개",
                         fontSize = 14.sp, color = Ui.Sub,
                     )
                 }
             }
-            if (dayTasks.isEmpty()) {
-                item { EmptyHint("이 날은 남은 일정이 없어요.\n'일정 추가'를 누르면 이 날짜로 등록할 수 있어요.") }
+            if (rows.isEmpty()) {
+                item {
+                    EmptyHint(
+                        when {
+                            who == null -> "이 날은 남은 일정이 없어요.\n'일정 추가'를 누르면 이 날짜로 등록할 수 있어요."
+                            !loaded -> "불러오는 중…"
+                            view == null -> "아직 ${who.name}님의 일정이 올라오지 않았어요.\n친구가 모아를 한 번 열면 보여요."
+                            else -> "이 날은 보이는 일정이 없어요."
+                        },
+                    )
+                }
             } else {
                 // 달력에서는 하루만 보이니 박스 없이 줄만
                 item(key = "day-list") {
                     Column {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Ui.Line))
-                        DayGroup(selected, dayTasks, today, now, boxed = false)
+                        DayGroup(selected, today, rows, boxed = false)
                     }
+                }
+            }
+            val noDue = view?.tasks.orEmpty().filter { it.dueAt == NO_DUE }
+            if (who != null && noDue.isNotEmpty()) item(key = "friend-nodue") {
+                Column {
+                    Text("마감 없는 일정", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ui.Sub2, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                    noDue.forEach { FriendRow(it) }
                 }
             }
             item(key = "ad-banner") { BottomBanner() }
@@ -2546,7 +2864,11 @@ class MainActivity : ComponentActivity() {
         inMonth: Boolean,
         selected: Boolean,
         isToday: Boolean,
-        dayTasks: List<Task>,
+        dots: Int,
+        /** 홈 일주일 띠: 고정 일정이 있는 날의 짧은 막대. */
+        bar: Boolean = false,
+        /** 달력: 고정 일정 시작 시간. null이면 그 줄 자체를 두지 않는다. */
+        time: String? = null,
         onClick: () -> Unit,
     ) {
         Column(
@@ -2584,13 +2906,18 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
+            if (time != null) Text(
+                time, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = (-0.3).sp, fontWeight = FontWeight.Medium,
+                color = if (inMonth) Ui.AccentDeep else Ui.Disabled, maxLines = 1, softWrap = false,
+            )
             Row(
                 Modifier.height(11.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // 일정 수만큼 파란 점, 최대 3개
-                dayTasks.take(3).forEach { _ ->
+                if (bar) Box(Modifier.width(12.dp).height(5.dp).clip(CircleShape).background(Ui.Accent))
+                repeat(minOf(dots, 3)) {
                     Box(Modifier.size(5.dp).clip(CircleShape).background(Ui.Accent))
                 }
             }
@@ -2607,6 +2934,7 @@ class MainActivity : ComponentActivity() {
         val lms = initial?.fromLms == true
         val locked = initial != null && (lms || !canEdit(initial))
         var shared by remember { mutableStateOf(initial?.shared ?: false) }
+        var friendHide by remember { mutableStateOf(initial?.friendHide ?: false) }
         // 어느 그룹에 넣을지. 새 일정은 "지금 그룹"(반영 중이면) 또는 반영 중인 첫 그룹
         var groupId by remember {
             mutableStateOf(initial?.teamId ?: team?.id?.takeIf { it in shownIds } ?: shownIds.firstOrNull() ?: team?.id.orEmpty())
@@ -2745,13 +3073,11 @@ class MainActivity : ComponentActivity() {
                     if (!lms) {
                         FormLabel("누구와 볼까요")
                         Segmented(
-                            listOf("나만 보기", "${teamName(groupId).ifBlank { "팀" }}에 공지"),
+                            listOf("개인 일정", "${teamName(groupId).ifBlank { "팀" }}에 공지"),
                             selected = if (shared) 1 else 0, enabled = !locked, modifier = Modifier.fillMaxWidth(),
                         ) { shared = it == 1 }
-                        Text(
-                            if (shared) "팀원 전체에게 보이고 알림이 가요." else "나만 보는 개인 일정이에요.",
-                            fontSize = 14.sp, color = Ui.Sub,
-                        )
+                        if (shared) Text("팀원 전체에게 보이고 알림이 가요.", fontSize = 14.sp, color = Ui.Sub)
+                        else FriendToggle(!friendHide, enabled = !locked) { friendHide = !it }
                     }
                     // 이미 올린 팀 공지: 누가 완료했는지 (리더가 같은 공지를 반복하지 않게)
                     if (initial != null && initial.shared) TeamCheck(initial)
@@ -2836,7 +3162,7 @@ class MainActivity : ComponentActivity() {
                         category = Category.of(cat.key) ?: Category.ETC,
                         customCat = cat.takeIf { it.isCustom },
                         place = place.trim(), todo = todo.trim(),
-                        submitTo = submitTo.trim(), memo = memo.trim(), shared = shared,
+                        submitTo = submitTo.trim(), memo = memo.trim(), shared = shared, friendHide = friendHide,
                     )
                     if (saved.teamId.isNotBlank()) {
                         TeamTasks.save(saved.teamId, saved, ::writeFailed)

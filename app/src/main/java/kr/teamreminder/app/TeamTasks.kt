@@ -4,6 +4,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 
@@ -21,12 +22,16 @@ object TeamTasks {
     private fun sharedQuery(teamId: String) = col(teamId).whereEqualTo("shared", true)
     private fun mineQuery(teamId: String, uid: String) = col(teamId).whereEqualTo("createdBy", uid)
 
-    /** 내가 볼 수 있는 일정(공지 + 내 개인 일정)이 바뀔 때마다 onChange를 부른다. */
+    /**
+     * 내가 볼 수 있는 일정(공지 + 내 개인 일정)이 바뀔 때마다 onChange를 부른다.
+     * onLive는 내 일정이 서버에서 확인됐을 때 부른다 (폰에 남은 사본만 보고 친구에게 올리지 않게).
+     */
     fun listen(
         teamId: String,
         uid: String,
         onChange: (List<Task>) -> Unit,
         onError: (Exception) -> Unit,
+        onLive: () -> Unit = {},
     ): ListenerRegistration {
         var shared: Map<String, Task>? = null
         var mine: Map<String, Task>? = null
@@ -39,9 +44,16 @@ object TeamTasks {
             if (e != null) onError(e)
             else if (snap != null) { shared = snap.documents.mapNotNull { toTask(it, uid, teamId) }.associateBy { it.id }; emit() }
         }
-        val b = mineQuery(teamId, uid).addSnapshotListener { snap, e ->
+        val b = mineQuery(teamId, uid).addSnapshotListener(MetadataChanges.INCLUDE) { snap, e ->
             if (e != null) onError(e)
-            else if (snap != null) { mine = snap.documents.mapNotNull { toTask(it, uid, teamId) }.associateBy { it.id }; emit() }
+            else if (snap != null) {
+                // 내용은 그대로이고 서버 확인 표시만 바뀐 알림이면 화면을 다시 그리지 않는다
+                if (mine == null || snap.documentChanges.isNotEmpty()) {
+                    mine = snap.documents.mapNotNull { toTask(it, uid, teamId) }.associateBy { it.id }
+                    emit()
+                }
+                if (!snap.metadata.isFromCache) onLive()
+            }
         }
         return ListenerRegistration { a.remove(); b.remove() }
     }
@@ -90,6 +102,7 @@ object TeamTasks {
             doneUids = doneBy?.keys?.mapNotNull { it as? String }?.toSet().orEmpty(),
             createdBy = d.getString("createdBy").orEmpty(),
             shared = d.getBoolean("shared") ?: false,
+            friendHide = d.getBoolean("friendHide") ?: false,
             customCat = d.getString("catKey")?.takeIf { it.startsWith(Cat.CUSTOM_PREFIX) }?.let {
                 Cat(it, d.getString("catLabel").orEmpty(), d.getString("catIcon").orEmpty())
             },
@@ -103,7 +116,7 @@ object TeamTasks {
             mapOf(
                 "title" to t.title, "dueAt" to t.dueAt.takeIf { t.hasDue }, "category" to t.category.key,
                 "place" to t.place, "todo" to t.todo, "submitTo" to t.submitTo, "memo" to t.memo,
-                "createdBy" to t.createdBy, "shared" to t.shared,
+                "createdBy" to t.createdBy, "shared" to t.shared, "friendHide" to t.friendHide,
                 // 직접 만든 카테고리는 이름·아이콘까지 일정에 같이 적는다 (기본이면 비운다)
                 "catKey" to t.customCat?.key, "catLabel" to t.customCat?.label, "catIcon" to t.customCat?.icon,
             ),
